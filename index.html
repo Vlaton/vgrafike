@@ -1,0 +1,1934 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+  <title>ПВЗ Графики</title>
+  
+  <!-- ПАРАМЕТРЫ ПОЛНОЭКРАННОГО РЕЖИМА (PWA) -->
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="ПВЗ Учет">
+  <meta name="theme-color" content="#e9ecef">
+  
+  <link rel="apple-touch-icon" href="icon.png">
+  <link rel="icon" type="image/png" href="icon.png">
+
+  <!-- ГЕНЕРАЦИЯ МАНИФЕСТА ДЛЯ ПОЛНОГО ЭКРАНА БЕЗ СТРОКИ ПОИСКА -->
+  <script>
+    document.addEventListener('DOMContentLoaded', function() {
+        var manifest = {
+            "name": "ПВЗ Учет",
+            "short_name": "ПВЗ",
+            "display": "standalone",
+            "start_url": window.location.origin + window.location.pathname,
+            "background_color": "#e9ecef",
+            "theme_color": "#e9ecef",
+            "icons": [
+                {"src": "icon.png", "sizes": "192x192", "type": "image/png"},
+                {"src": "icon.png", "sizes": "512x512", "type": "image/png"}
+            ]
+        };
+        var link = document.createElement('link');
+        link.rel = 'manifest';
+        link.href = 'data:application/manifest+json;charset=utf-8,' + encodeURIComponent(JSON.stringify(manifest));
+        document.head.appendChild(link);
+    });
+  </script>
+
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://unpkg.com/react@18/umd/react.production.min.js" crossorigin></script>
+  <script src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js" crossorigin></script>
+  <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" />
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;700;900&display=swap');
+    body { font-family: 'Inter', sans-serif; background-color: #e9ecef; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent;}
+    .custom-scrollbar::-webkit-scrollbar { height: 4px; width: 4px; }
+    .custom-scrollbar::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 10px; }
+    select { -webkit-appearance: none; appearance: none; }
+    
+    .bg-animated-blue {
+      background: linear-gradient(180deg, #0f172a, #1e3a8a, #3b82f6, #1e3a8a, #0f172a);
+      background-size: 100% 400%;
+      animation: gradientVerticalMove 12s ease-in-out infinite;
+    }
+    
+    .bg-animated-pin {
+      background: linear-gradient(180deg, #005BFF, #60A5FA, #F8FAFC, #E2E8F0, #005BFF);
+      background-size: 100% 400%;
+      animation: gradientVerticalMove 15s ease-in-out infinite;
+    }
+
+    @keyframes gradientVerticalMove {
+      0% { background-position: 50% 0%; }
+      50% { background-position: 50% 100%; }
+      100% { background-position: 50% 0%; }
+    }
+
+    .pin-btn { background: linear-gradient(145deg, #ffffff, #e6e6e6); height: 65px; width: 65px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: 24px; font-weight: 900; color: #1e293b; box-shadow: 6px 6px 12px #b3b3b3, -6px -6px 12px #ffffff; transition: all 0.1s; margin: 0 auto; outline: none; user-select: none; touch-action: manipulation; -webkit-touch-callout: none;}
+    .pin-btn:active { transform: scale(0.9); background: #e6e6e6; box-shadow: inset 6px 6px 12px #b3b3b3, inset -6px -6px 12px #ffffff; }
+    .pin-dot { width: 12px; height: 12px; border-radius: 50%; border: 1.5px solid #cbd5e1; transition: all 0.2s; background: transparent; box-shadow: inset 0 1px 3px rgba(0,0,0,0.06); }
+    .pin-dot.active { background: #6366f1; border-color: #6366f1; transform: scale(1.1); box-shadow: 0 2px 4px rgba(99, 102, 241, 0.3); }
+  </style>
+</head>
+<body>
+  <div id="root"></div>
+
+  <script type="text/babel">
+    // =========================================================================
+    // НАСТРОЙКИ SUPABASE
+    // =========================================================================
+    const SUPABASE_URL = 'https://hsmyouxbpmfgcjqyxouy.supabase.co';
+    const SUPABASE_KEY = 'sb_publishable_W1w7JjL9OXzu2MWeyrAKKA_yVq68yDF';
+
+    const sbHeaders = {
+      'apikey': SUPABASE_KEY,
+      'Content-Type': 'application/json'
+    };
+
+    // Лимиты тарифов (на всю сеть ПВЗ целиком)
+    const TIER_LIMITS = {
+      STD: { name: 'Стандарт', maxPvz: 2, maxEmps: 10 },
+      PLS: { name: 'Плюс', maxPvz: 6, maxEmps: 30 },
+      PRO: { name: 'Про', maxPvz: 15, maxEmps: 75 },
+      VIP: { name: 'Сеть 15+', maxPvz: 999, maxEmps: 999 }
+    };
+
+    const { useState, useMemo, useEffect, useRef } = React;
+
+    class ErrorBoundary extends React.Component {
+      constructor(props) { super(props); this.state = { hasError: false, errorMsg: '' }; }
+      static getDerivedStateFromError(error) { return { hasError: true, errorMsg: error.toString() }; }
+      render() {
+        if (this.state.hasError) {
+          return (
+            <div className="min-h-screen bg-rose-50 flex items-center justify-center p-6 w-full h-full">
+              <div className="bg-white border border-rose-200 w-full max-w-sm rounded-[32px] p-8 text-center space-y-6 shadow-2xl">
+                <i className="fas fa-triangle-exclamation text-5xl text-rose-500"></i>
+                <h2 className="text-xl font-black uppercase text-slate-800">Ошибка системы</h2>
+                <p className="text-[10px] text-slate-500 bg-slate-50 p-4 rounded-xl font-mono text-left break-words">{this.state.errorMsg}</p>
+                <button onClick={() => { localStorage.clear(); window.location.reload(); }} className="w-full bg-slate-900 text-white py-4 rounded-2xl font-black uppercase active:scale-95">Перезагрузить</button>
+              </div>
+            </div>
+          );
+        }
+        return this.props.children;
+      }
+    }
+
+    const safeGet = (key) => { try { return localStorage.getItem(key) || ''; } catch(e) { return ''; } };
+    const safeSet = (key, val) => { try { localStorage.setItem(key, val); } catch(e) {} };
+    const safeRemove = (key) => { try { localStorage.removeItem(key); } catch(e) {} };
+    const getSafeArr = (arr) => Array.isArray(arr) ? arr.filter(item => item && typeof item === 'object' && item.id) : [];
+
+    let audioCtx = null;
+    const playSound = (type) => {
+      try {
+        if (!window.AudioContext && !window.webkitAudioContext) return;
+        if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+        if (audioCtx.state === 'suspended') audioCtx.resume();
+        const playTone = (freq, waveType, duration, startTime, vol = 0.1) => {
+          const osc = audioCtx.createOscillator(); const gain = audioCtx.createGain();
+          osc.type = waveType; osc.frequency.setValueAtTime(freq, audioCtx.currentTime + startTime);
+          gain.gain.setValueAtTime(vol, audioCtx.currentTime + startTime);
+          gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + startTime + duration);
+          osc.connect(gain); gain.connect(audioCtx.destination);
+          osc.start(audioCtx.currentTime + startTime); osc.stop(audioCtx.currentTime + startTime + duration);
+        };
+        if (type === 'success') { playTone(523.25, 'sine', 0.1, 0, 0.2); playTone(783.99, 'sine', 0.2, 0.1, 0.2); } 
+        else if (type === 'admin') { playTone(440.00, 'sine', 0.1, 0, 0.2); playTone(880.00, 'sine', 0.3, 0.1, 0.2); } 
+        else if (type === 'error') { playTone(150, 'sawtooth', 0.15, 0, 0.05); playTone(150, 'sawtooth', 0.2, 0.2, 0.05); } 
+        else if (type === 'switch') { playTone(600, 'sine', 0.05, 0, 0.05); } 
+        else if (type === 'input') { playTone(1200, 'sine', 0.05, 0, 0.05); }
+      } catch (e) {}
+    };
+
+    const SECRET_SALT = "PVZ_PRO_SUPER_SECRET_2026"; 
+
+    const generateChecksum = (days, tier, rnd) => {
+        const str = `${days}-${tier}-${rnd}-${SECRET_SALT}`;
+        let hash = 0;
+        for (let i = 0; i < str.length; i++) { hash = (hash << 5) - hash + str.charCodeAt(i); hash |= 0; }
+        return Math.abs(hash).toString(16).toUpperCase().padStart(4, '0').substring(0, 4);
+    };
+
+    const createActivationKey = (days, tier) => {
+        const rnd = Math.random().toString(36).substring(2, 6).toUpperCase();
+        const checksum = generateChecksum(days, tier, rnd);
+        return `PVZ-${days}-${tier}-${rnd}-${checksum}`;
+    };
+
+    const verifyActivationKey = (key) => {
+        const parts = (key || '').split('-');
+        if(parts.length !== 5 || parts[0] !== 'PVZ') return null;
+        const days = parseInt(parts[1]); const tier = parts[2]; const rnd = parts[3]; const checksum = parts[4];
+        if(isNaN(days) || !['STD', 'PLS', 'PRO', 'VIP'].includes(tier)) return null;
+        if(generateChecksum(days, tier, rnd) === checksum) return { days, tier };
+        return null;
+    };
+
+    const App = () => {
+      const [now, setNow] = useState(Date.now());
+      useEffect(() => { const t = setInterval(() => setNow(Date.now()), 1000); return () => clearInterval(t); }, []);
+      const [lockoutTime, setLockoutTime] = useState(() => parseInt(safeGet('pvz_lockout')) || 0);
+      const [failedAttempts, setFailedAttempts] = useState(() => parseInt(safeGet('pvz_failed_attempts')) || 0);
+      const isLocked = lockoutTime > now;
+      const lockSeconds = isLocked ? Math.ceil((lockoutTime - now) / 1000) : 0;
+
+      const registerFailedAttempt = () => {
+          const newAttempts = failedAttempts + 1;
+          if (newAttempts >= 3) {
+              const lock = Date.now() + 60000;
+              setLockoutTime(lock); safeSet('pvz_lockout', lock.toString());
+              setFailedAttempts(0); safeSet('pvz_failed_attempts', '0');
+          } else {
+              setFailedAttempts(newAttempts); safeSet('pvz_failed_attempts', newAttempts.toString());
+          }
+      };
+
+      const resetFailedAttempts = () => {
+          setFailedAttempts(0); safeRemove('pvz_failed_attempts');
+          setLockoutTime(0); safeRemove('pvz_lockout');
+      };
+
+      const LockoutMessage = () => {
+          if (!isLocked) return null;
+          return (
+              <div className="bg-rose-100 p-4 rounded-2xl border border-rose-200 text-center mb-4 animate-in fade-in">
+                  <i className="fas fa-clock text-rose-500 text-2xl mb-2"></i>
+                  <p className="text-[10px] font-black text-rose-700 uppercase tracking-widest">Слишком много ошибок</p>
+                  <p className="text-sm font-black text-rose-900 mt-1">Повторите через {lockSeconds} сек.</p>
+              </div>
+          );
+      };
+
+      const [isAdmin, setIsAdmin] = useState(false);
+      const [isOwner, setIsOwner] = useState(false);
+      const [currentUserData, setCurrentUserData] = useState(null); 
+      const [isPinAuthed, setIsPinAuthed] = useState(false); 
+
+      const [networkId, setNetworkId] = useState(() => safeGet('pvz_network_id'));
+      const [accessCode, setAccessCode] = useState(() => safeGet('pvz_access_code'));
+      const [savedPin, setSavedPin] = useState(() => safeGet('pvz_saved_pin'));
+
+      const isPinAuthedRef = useRef(isPinAuthed);
+      const savedPinRef = useRef(savedPin);
+      useEffect(() => { isPinAuthedRef.current = isPinAuthed; }, [isPinAuthed]);
+      useEffect(() => { savedPinRef.current = savedPin; }, [savedPin]);
+
+      const [isAuthedToNetwork, setIsAuthedToNetwork] = useState(false);
+      const [isLoading, setIsLoading] = useState(false);
+      
+      const [pinData, setPinData] = useState([]); 
+      
+      const [adminPassword, setAdminPassword] = useState('1234');
+      const [ownerPassword, setOwnerPassword] = useState('7777');
+      const [creatorBasePin, setCreatorBasePin] = useState('99999'); 
+      const [subscriptionTier, setSubscriptionTier] = useState('STD'); 
+      const [networkEmployees, setNetworkEmployees] = useState([]);
+      const [usedCodes, setUsedCodes] = useState([]);
+
+      const [isExpired, setIsExpired] = useState(false);
+      const [expiresAtDate, setExpiresAtDate] = useState(null);
+      const [activationInput, setActivationInput] = useState('');
+      
+      const [isCreatorMode, setIsCreatorMode] = useState(false);
+      const [generateDays, setGenerateDays] = useState('30');
+      const [generateTier, setGenerateTier] = useState('STD'); 
+      const [generatedKey, setGeneratedKey] = useState('');
+      const [newCreatorBasePin, setNewCreatorBasePin] = useState('');
+
+      const [activePvzId, setActivePvzId] = useState('default');
+      const [currentDate, setCurrentDate] = useState(new Date());
+      const [pvzList, setPvzList] = useState([{ id: 'default', name: 'ОСНОВНОЙ ПВЗ' }]);
+      const [employeesMap, setEmployeesMap] = useState({});
+      const [scheduleMap, setScheduleMap] = useState({});
+      const [financesMap, setFinancesMap] = useState({});
+
+      const [isModalOpen, setIsModalOpen] = useState(false);
+      const [isPvzModalOpen, setIsPvzModalOpen] = useState(false);
+      const [isSettingsModalOpen, setIsSettingsModalOpen] = useState(false); 
+      const [isFinanceOpen, setIsFinanceOpen] = useState(false);
+      const [isPenaltiesOpen, setIsPenaltiesOpen] = useState(false);
+      const [isPvzPickerOpen, setIsPvzPickerOpen] = useState(false);
+      const [shiftPickerModal, setShiftPickerModal] = useState({ isOpen: false, empId: null, empName: '', day: null, currentVal: '' });
+      const [shareModal, setShareModal] = useState({ isOpen: false, text: '' });
+      const [isEmpMenuOpen, setIsEmpMenuOpen] = useState(false);
+      
+      const [isCustomInputOpen, setIsCustomInputOpen] = useState(false);
+      const [customInputData, setCustomInputData] = useState({ empId: null, day: null, val: '' });
+      
+      const [detailsModal, setDetailsModal] = useState({ isOpen: false, emp: null, type: '', period: 1 });
+      const [newDetailItem, setNewDetailItem] = useState({ isAdding: false, amount: '', comment: '' });
+
+      const [newEmployeeName, setNewEmployeeName] = useState('');
+      const [newEmployeePin, setNewEmployeePin] = useState(''); 
+      const [empToDelete, setEmpToDelete] = useState(null);
+      
+      const [editingEmpId, setEditingEmpId] = useState(null);
+      const [editEmpName, setEditEmpName] = useState('');
+      const [editEmpPin, setEditEmpPin] = useState('');
+      
+      const [editingPvzId, setEditingPvzId] = useState(null);
+      const [tempPvzName, setTempPvzName] = useState('');
+      const [newPvzName, setNewPvzName] = useState('');
+      const [tempNetworkId, setTempNetworkId] = useState('');
+      const [tempAccessCode, setTempAccessCode] = useState('');
+      const [newAccessCode, setNewAccessCode] = useState(''); 
+      const [newAdminPassword, setNewAdminPassword] = useState(''); 
+      const [newOwnerPassword, setNewOwnerPassword] = useState('');
+      const [showToast, setShowToast] = useState(false);
+
+      const pvzLongPressTimer = useRef(null);
+      const pvzLongPressedRef = useRef(false);
+      const roleLongPressTimer = useRef(null);
+      const roleLongPressedRef = useRef(false);
+      const empRowLongPressTimer = useRef(null); 
+      const [empToRemoveFromSchedule, setEmpToRemoveFromSchedule] = useState(null);
+
+      // Синхронизация с базой данных Supabase
+      useEffect(() => {
+        if (!networkId || !accessCode) {
+            setIsLoading(false);
+            return;
+        }
+
+        const fetchNetworkData = async () => {
+            try {
+                // Фоновая очистка просроченных пробных сетей
+                fetch(`${SUPABASE_URL}/rest/v1/rpc/cleanup_expired_trials`, {
+                    method: 'POST',
+                    headers: sbHeaders
+                }).catch(() => {});
+
+                const res = await fetch(
+                    `${SUPABASE_URL}/rest/v1/pvz_networks?network_id=eq.${encodeURIComponent(networkId)}&select=*`,
+                    { method: 'GET', headers: sbHeaders }
+                );
+                const rows = await res.json();
+
+                if (Array.isArray(rows) && rows.length > 0) {
+                    const row = rows[0];
+                    if (row.access_code !== accessCode || row.is_blocked) {
+                        handleLogout(false);
+                        setIsLoading(false);
+                        return;
+                    }
+
+                    const data = row.data || {};
+                    const exp = row.expires_at || data.expiresAt || (Date.now() + 14 * 86400000);
+                    setExpiresAtDate(exp);
+                    setIsExpired(Date.now() > exp);
+
+                    setIsAuthedToNetwork(true);
+                    setAdminPassword(data.adminPassword || '1234');
+                    setOwnerPassword(data.ownerPassword || '7777');
+                    setCreatorBasePin(data.creatorBasePin || '99999');
+                    setSubscriptionTier(row.subscription_tier || data.subscriptionTier || 'STD');
+                    setNetworkEmployees(getSafeArr(data.networkEmployees));
+                    setPvzList(getSafeArr(data.pvzList).length > 0 ? getSafeArr(data.pvzList) : [{ id: 'default', name: 'ОСНОВНОЙ ПВЗ' }]);
+                    setEmployeesMap(data.employeesMap || {});
+                    setScheduleMap(data.scheduleMap || {});
+                    setFinancesMap(data.financesMap || {});
+                    setUsedCodes(Array.isArray(data.usedCodes) ? data.usedCodes : []);
+
+                    const currentSavedPin = savedPinRef.current;
+                    if (currentSavedPin && !isPinAuthedRef.current) {
+                        const isOwnerSave = currentSavedPin.startsWith('OWNER_');
+                        const actualPin = isOwnerSave ? currentSavedPin.replace('OWNER_', '') : currentSavedPin;
+                        const mockPinData = actualPin.split('').map(d => ({ digit: d, isLong: isOwnerSave }));
+                        const isSuccess = applyPinSecurity(mockPinData, getSafeArr(data.networkEmployees), data.adminPassword || '1234', data.ownerPassword || '7777');
+                        if (!isSuccess) { setSavedPin(''); safeRemove('pvz_saved_pin'); }
+                    }
+                } else {
+                    if (isAuthedToNetwork) {
+                        handleLogout(false);
+                    }
+                }
+            } catch (e) {
+                console.error("Ошибка синхронизации с Supabase:", e);
+            }
+            setIsLoading(false);
+        };
+
+        setIsLoading(true);
+        fetchNetworkData();
+        const pollInterval = setInterval(fetchNetworkData, 15000);
+        return () => clearInterval(pollInterval);
+      }, [networkId, accessCode]);
+
+      const applyPinSecurity = (inputDataArray, employees, aPass, oPass) => {
+          const pinStr = inputDataArray.map(p => p.digit).join('');
+          const isAllLong = inputDataArray.every(p => p.isLong === true);
+
+          if (pinStr === oPass && isAllLong) { 
+              setIsOwner(true); setIsAdmin(true); setIsPinAuthed(true); setCurrentUserData({name: 'ВЛАДЕЛЕЦ'}); 
+              return true; 
+          }
+          if (pinStr === oPass && !isAllLong) {
+              return false;
+          }
+
+          if (pinStr === aPass) { 
+              setIsAdmin(true); setIsOwner(false); setIsPinAuthed(true); setCurrentUserData({name: 'АДМИН'}); 
+              return true; 
+          }
+          
+          const emp = getSafeArr(employees).find(e => e.pin === pinStr);
+          if (emp) {
+              setIsAdmin(false); setIsOwner(false); setIsPinAuthed(true); setCurrentUserData(emp);
+              return true;
+          }
+          return false;
+      };
+
+      const handlePinPressFinal = (num, isLong) => {
+          if (isLocked) return;
+          if (pinData.length < 4) {
+              const newPinData = [...pinData, { digit: num, isLong }];
+              setPinData(newPinData);
+              
+              if (newPinData.length === 4) {
+                  if (applyPinSecurity(newPinData, networkEmployees, adminPassword, ownerPassword)) {
+                      playSound('success');
+                      resetFailedAttempts();
+                      const pinStr = newPinData.map(p => p.digit).join('');
+                      const isAllLong = newPinData.every(p => p.isLong);
+                      const saveStr = (isAllLong && pinStr === ownerPassword) ? 'OWNER_' + pinStr : pinStr;
+                      safeSet('pvz_saved_pin', saveStr);
+                      setSavedPin(saveStr);
+                  } else {
+                      playSound('error');
+                      registerFailedAttempt();
+                      setTimeout(() => setPinData([]), 500);
+                  }
+              }
+          }
+      };
+
+      const pinPressTimer = useRef(null);
+
+      const handlePointerDown = (num, e) => {
+          if (e.target.setPointerCapture) e.target.setPointerCapture(e.pointerId);
+          if (isLocked || pinData.length >= 4) return;
+          pinPressTimer.current = setTimeout(() => {
+              playSound('switch'); 
+              handlePinPressFinal(num, true);
+              pinPressTimer.current = 'DONE';
+          }, 700);
+      };
+
+      const handlePointerUp = (num, e) => {
+          if (e.target.releasePointerCapture) e.target.releasePointerCapture(e.pointerId);
+          if (isLocked || pinData.length >= 4) return;
+          if (pinPressTimer.current && pinPressTimer.current !== 'DONE') {
+              clearTimeout(pinPressTimer.current);
+              handlePinPressFinal(num, false);
+          }
+          pinPressTimer.current = null;
+      };
+
+      const handleNetworkLogin = async () => {
+          if (isLocked) return;
+          if (tempNetworkId.trim().length < 3 || tempAccessCode.trim().length < 3) { playSound('error'); alert("Заполните поля"); return; }
+          setIsLoading(true);
+          const safeNetworkId = tempNetworkId.trim().toLowerCase();
+          const safeAccessCode = tempAccessCode.trim();
+
+          try {
+              const res = await fetch(
+                  `${SUPABASE_URL}/rest/v1/pvz_networks?network_id=eq.${encodeURIComponent(safeNetworkId)}&select=*`,
+                  { method: 'GET', headers: sbHeaders }
+              );
+              const rows = await res.json();
+
+              if (!Array.isArray(rows) || rows.length === 0) {
+                  playSound('error');
+                  registerFailedAttempt();
+                  alert("Сеть с таким ID не найдена. Проверьте ID или создайте новую сеть.");
+                  setIsLoading(false);
+                  return;
+              }
+
+              const row = rows[0];
+              if (row.is_blocked) {
+                  playSound('error');
+                  alert("Эта сеть заблокирована администратором сервиса.");
+                  setIsLoading(false);
+                  return;
+              }
+
+              if (row.access_code !== safeAccessCode) {
+                  playSound('error');
+                  registerFailedAttempt();
+                  alert("Ошибка доступа: неверный пароль сети.");
+                  setIsLoading(false);
+                  return;
+              }
+
+              playSound('success');
+              setNetworkId(safeNetworkId);
+              setAccessCode(safeAccessCode);
+              safeSet('pvz_network_id', safeNetworkId);
+              safeSet('pvz_access_code', safeAccessCode);
+              resetFailedAttempts();
+              setIsAuthedToNetwork(true);
+          } catch (e) {
+              playSound('error');
+              alert("Нет связи с облачной базой данных. Проверьте интернет.");
+          }
+          setIsLoading(false);
+      };
+
+      const handleNetworkRegister = async () => {
+          if (isLocked) return;
+          if (tempNetworkId.trim().length < 3 || tempAccessCode.trim().length < 3) { playSound('error'); alert("Заполните поля (минимум 3 символа)"); return; }
+          setIsLoading(true);
+          const safeNetworkId = tempNetworkId.trim().toLowerCase();
+          const safeAccessCode = tempAccessCode.trim();
+
+          try {
+              // Проверка ограничения: 1 телефон = 1 активная пробная сеть
+              const existingDeviceTrialId = safeGet('pvz_device_trial_net');
+              if (existingDeviceTrialId && existingDeviceTrialId !== safeNetworkId) {
+                  const checkTrialRes = await fetch(
+                      `${SUPABASE_URL}/rest/v1/pvz_networks?network_id=eq.${encodeURIComponent(existingDeviceTrialId)}&select=network_id`,
+                      { method: 'GET', headers: sbHeaders }
+                  );
+                  const trialRows = await checkTrialRes.json();
+                  if (Array.isArray(trialRows) && trialRows.length > 0) {
+                      playSound('error');
+                      alert(`С этого устройства уже создана сеть «${existingDeviceTrialId.toUpperCase()}». Войдите в неё.`);
+                      setIsLoading(false);
+                      return;
+                  } else {
+                      safeRemove('pvz_device_trial_net');
+                  }
+              }
+
+              // Проверяем, свободен ли ID сети в базе Supabase
+              const checkRes = await fetch(
+                  `${SUPABASE_URL}/rest/v1/pvz_networks?network_id=eq.${encodeURIComponent(safeNetworkId)}&select=network_id`,
+                  { method: 'GET', headers: sbHeaders }
+              );
+              const existingRows = await checkRes.json();
+
+              if (Array.isArray(existingRows) && existingRows.length > 0) {
+                  playSound('error');
+                  registerFailedAttempt();
+                  alert("Ошибка: Сеть с таким ID уже существует! Придумайте другое название.");
+                  setIsLoading(false);
+                  return;
+              }
+
+              const trialExpiresAt = Date.now() + (14 * 24 * 60 * 60 * 1000); // 14 дней полного пробного периода
+              const initialData = {
+                  pvzList: [{ id: 'default', name: 'ОСНОВНОЙ ПВЗ' }],
+                  employeesMap: {},
+                  scheduleMap: {},
+                  financesMap: {},
+                  networkEmployees: [],
+                  adminPassword: '1234',
+                  ownerPassword: '7777',
+                  creatorBasePin: '99999',
+                  subscriptionTier: 'PRO',
+                  expiresAt: trialExpiresAt,
+                  usedCodes: []
+              };
+
+              const createRes = await fetch(`${SUPABASE_URL}/rest/v1/pvz_networks`, {
+                  method: 'POST',
+                  headers: { ...sbHeaders, 'Prefer': 'return=representation' },
+                  body: JSON.stringify({
+                      network_id: safeNetworkId,
+                      access_code: safeAccessCode,
+                      subscription_tier: 'PRO',
+                      expires_at: trialExpiresAt,
+                      is_trial: true,
+                      data: initialData
+                  })
+              });
+
+              if (!createRes.ok) {
+                  const errText = await createRes.text();
+                  throw new Error(errText || 'Ошибка ответа базы');
+              }
+
+              safeSet('pvz_device_trial_net', safeNetworkId);
+              playSound('success');
+              alert("Сеть создана! Вам предоставлено 14 дней бесплатного доступа (тариф Про).\n\nПИН Админа: 1234\nПИН Владельца: 7777 (удерживать каждую цифру).\n\nВнимание: если не продлить подписку, после окончания пробного периода данные удаляются автоматически.");
+              setNetworkId(safeNetworkId);
+              setAccessCode(safeAccessCode);
+              safeSet('pvz_network_id', safeNetworkId);
+              safeSet('pvz_access_code', safeAccessCode);
+              resetFailedAttempts();
+              setIsAuthedToNetwork(true);
+          } catch (e) {
+              playSound('error');
+              alert("Ошибка при создании сети: " + (e.message || e));
+          }
+          setIsLoading(false);
+      };
+
+      const handleLogout = (showAlert = true) => {
+          if(showAlert) { playSound('error'); }
+          setNetworkId(''); setAccessCode(''); setIsAuthedToNetwork(false); setIsAdmin(false); setIsOwner(false); setIsExpired(false); setIsCreatorMode(false);
+          setSavedPin(''); setIsPinAuthed(false); setPinData([]); setCurrentUserData(null);
+          safeRemove('pvz_network_id'); safeRemove('pvz_access_code'); safeRemove('pvz_saved_pin');
+      };
+
+      const saveCloud = async (update) => {
+        if (!networkId || !accessCode) return;
+        try {
+            const currentPass = update.accessCode || accessCode;
+            const nextTier = update.subscriptionTier || subscriptionTier;
+            const nextExpires = update.expiresAt || expiresAtDate;
+            const nextPvzList = update.pvzList || pvzList;
+            const nextNetEmps = update.networkEmployees || networkEmployees;
+
+            const nextData = {
+                pvzList: nextPvzList,
+                employeesMap,
+                scheduleMap,
+                financesMap,
+                networkEmployees: nextNetEmps,
+                adminPassword,
+                ownerPassword,
+                creatorBasePin,
+                subscriptionTier: nextTier,
+                expiresAt: nextExpires,
+                usedCodes,
+                ...update,
+                lastUpdate: Date.now()
+            };
+
+            const bodyPayload = {
+                access_code: currentPass,
+                subscription_tier: nextTier,
+                expires_at: nextExpires,
+                data: nextData
+            };
+
+            if (update.isTrial === false) {
+                bodyPayload.is_trial = false;
+            }
+
+            await fetch(
+                `${SUPABASE_URL}/rest/v1/pvz_networks?network_id=eq.${encodeURIComponent(networkId)}`,
+                {
+                    method: 'PATCH',
+                    headers: sbHeaders,
+                    body: JSON.stringify(bodyPayload)
+                }
+            );
+        } catch (e) {
+            console.error("Ошибка сохранения в Supabase:", e);
+        }
+      };
+
+      const handleActivateKey = async () => {
+          if (isLocked) return;
+          const input = activationInput.trim().toUpperCase();
+          
+          const currentDay = new Date().getDate().toString().padStart(2, '0');
+          const currentCreatorPin = `${creatorBasePin}${currentDay}`;
+          if (input === currentCreatorPin) { playSound('admin'); setIsCreatorMode(true); setActivationInput(''); return; }
+          
+          // 1. Сначала проверяем ключ в облачной таблице pvz_keys в Supabase
+          try {
+              const dbKeyRes = await fetch(
+                  `${SUPABASE_URL}/rest/v1/pvz_keys?key_code=eq.${encodeURIComponent(input)}&select=*`,
+                  { method: 'GET', headers: sbHeaders }
+              );
+              const dbKeys = await dbKeyRes.json();
+              if (Array.isArray(dbKeys) && dbKeys.length > 0) {
+                  const kRow = dbKeys[0];
+                  if (kRow.is_used) {
+                      playSound('error');
+                      registerFailedAttempt();
+                      alert("Этот ключ уже был использован ранее!");
+                      return;
+                  }
+                  const baseDate = (expiresAtDate && Date.now() < expiresAtDate) ? expiresAtDate : Date.now();
+                  const newExpiresAt = baseDate + (kRow.days * 86400000);
+                  const newUsedCodes = [...usedCodes, input];
+
+                  await fetch(`${SUPABASE_URL}/rest/v1/pvz_keys?id=eq.${kRow.id}`, {
+                      method: 'PATCH',
+                      headers: sbHeaders,
+                      body: JSON.stringify({
+                          is_used: true,
+                          used_by_network: networkId,
+                          used_at: new Date().toISOString()
+                      })
+                  });
+
+                  await saveCloud({
+                      expiresAt: newExpiresAt,
+                      subscriptionTier: kRow.tier,
+                      usedCodes: newUsedCodes,
+                      isTrial: false
+                  });
+
+                  setExpiresAtDate(newExpiresAt);
+                  setSubscriptionTier(kRow.tier);
+                  setUsedCodes(newUsedCodes);
+
+                  const activatedTierName = (TIER_LIMITS[kRow.tier] || TIER_LIMITS.STD).name;
+                  playSound('success');
+                  alert(`Подписка продлена на ${kRow.days} дней. Тариф: ${activatedTierName}`);
+                  setActivationInput('');
+                  setIsExpired(false);
+                  resetFailedAttempts();
+                  return;
+              }
+          } catch (e) {}
+
+          // 2. Резервная проверка по встроенному алгоритму генератора
+          const keyData = verifyActivationKey(input);
+          if (keyData) {
+              if (usedCodes.includes(input)) { playSound('error'); registerFailedAttempt(); return; }
+              const baseDate = (expiresAtDate && Date.now() < expiresAtDate) ? expiresAtDate : Date.now();
+              const newExpiresAt = baseDate + (keyData.days * 86400000);
+              const newUsedCodes = [...usedCodes, input];
+
+              await saveCloud({ 
+                  expiresAt: newExpiresAt, 
+                  subscriptionTier: keyData.tier,
+                  usedCodes: newUsedCodes,
+                  isTrial: false
+              });
+              
+              setExpiresAtDate(newExpiresAt);
+              setSubscriptionTier(keyData.tier);
+              setUsedCodes(newUsedCodes);
+              
+              const activatedTierName = (TIER_LIMITS[keyData.tier] || TIER_LIMITS.STD).name;
+              playSound('success'); alert(`Подписка продлена на ${keyData.days} дней. Тариф: ${activatedTierName}`); 
+              setActivationInput(''); setIsExpired(false);
+              resetFailedAttempts();
+          } else { playSound('error'); registerFailedAttempt(); }
+      };
+
+      const handleChangeAccessCode = async () => {
+          if (newAccessCode.length < 3) { playSound('error'); alert("Минимум 3 символа"); return; }
+          await saveCloud({ accessCode: newAccessCode }); 
+          setAccessCode(newAccessCode); safeSet('pvz_access_code', newAccessCode);
+          alert("Пароль сети изменен! Сотрудники со старым паролем отключены."); setNewAccessCode('');
+      };
+
+      const currentLimits = TIER_LIMITS[subscriptionTier] || TIER_LIMITS.STD;
+
+      const handleAddPvz = () => {
+        if (!newPvzName.trim()) return;
+        const safeList = getSafeArr(pvzList);
+        if (safeList.length >= currentLimits.maxPvz) {
+          playSound('error');
+          return alert(`Достигнут лимит тарифа «${currentLimits.name}» (максимум ПВЗ в сети: ${currentLimits.maxPvz}).\n\nПерейдите на более высокий тариф, чтобы добавлять новые точки.`);
+        }
+        const newList = [...safeList, { id: Date.now().toString(), name: newPvzName.trim().toUpperCase() }];
+        setPvzList(newList); saveCloud({ pvzList: newList }); setNewPvzName('');
+      };
+
+      const renamePvz = (id) => {
+        if (!tempPvzName.trim()) return;
+        const newList = pvzList.map(p => p.id === id ? { ...p, name: tempPvzName.trim().toUpperCase() } : p);
+        setPvzList(newList); saveCloud({ pvzList: newList }); setEditingPvzId(null);
+      };
+
+      const saveEditEmployee = (id) => {
+        if(!editEmpName || editEmpPin.length < 4) return alert('Введите имя и 4 цифры ПИН-кода');
+        
+        const isDuplicate = getSafeArr(networkEmployees).some(e => e.pin === editEmpPin && e.id !== id) || 
+                            editEmpPin === adminPassword || 
+                            editEmpPin === ownerPassword;
+        if (isDuplicate) return alert('Этот ПИН-код уже используется!');
+
+        const nl = getSafeArr(networkEmployees).map(e => e.id === id ? { ...e, name: editEmpName.trim().toUpperCase(), pin: editEmpPin } : e);
+        
+        let newEmpMap = { ...employeesMap };
+        Object.keys(newEmpMap).forEach(key => {
+            newEmpMap[key] = newEmpMap[key].map(e => e.id === id ? { ...e, name: editEmpName.trim().toUpperCase(), pin: editEmpPin } : e);
+        });
+
+        setNetworkEmployees(nl);
+        setEmployeesMap(newEmpMap);
+        saveCloud({ networkEmployees: nl, employeesMap: newEmpMap });
+        setEditingEmpId(null);
+      };
+
+      const year = currentDate.getFullYear();
+      const month = currentDate.getMonth();
+      const monthKey = `${year}_${month}`;
+      const dataKey = `${activePvzId}_${monthKey}`;
+      const daysInMonth = new Date(year, month + 1, 0).getDate();
+      const monthName = new Intl.DateTimeFormat('ru-RU', { month: 'long' }).format(currentDate);
+      const daysArray = useMemo(() => Array.from({ length: daysInMonth }, (_, i) => i + 1), [daysInMonth]);
+
+      let safePvzList = getSafeArr(pvzList);
+      if (safePvzList.length === 0) safePvzList = [{ id: 'default', name: 'ОСНОВНОЙ ПВЗ' }];
+      
+      const safeNetworkEmployees = getSafeArr(networkEmployees);
+
+      const currentEmployees = useMemo(() => {
+        let list = [];
+        if (employeesMap[dataKey]) list = employeesMap[dataKey];
+        else {
+            const prevDate = new Date(year, month - 1, 1);
+            const prevKey = `${activePvzId}_${prevDate.getFullYear()}_${prevDate.getMonth()}`;
+            if (employeesMap[prevKey]) list = employeesMap[prevKey];
+        }
+        return getSafeArr(list);
+      }, [employeesMap, dataKey, activePvzId, month, year]);
+
+      const visiblePvzList = useMemo(() => {
+          if (isAdmin || isOwner) return safePvzList;
+          return safePvzList.filter(p => {
+              const monthEmps = getSafeArr(employeesMap[`${p.id}_${year}_${month}`]);
+              return monthEmps.some(e => e.id === currentUserData?.id);
+          });
+      }, [safePvzList, isAdmin, isOwner, currentUserData, employeesMap, year, month]);
+
+      useEffect(() => {
+          if (isPinAuthed && visiblePvzList.length > 0 && !visiblePvzList.find(p => p.id === activePvzId)) {
+              setActivePvzId(visiblePvzList[0].id);
+          }
+      }, [isPinAuthed, visiblePvzList, activePvzId]);
+
+      const getFinDetails = (empId, period) => {
+          const fin = financesMap[activePvzId]?.[monthKey]?.[empId] || {};
+          const bList = getSafeArr(fin[`bonusList${period}`]);
+          const pList = getSafeArr(fin[`penaltyList${period}`]);
+          const bSum = bList.reduce((acc, item) => acc + (parseFloat(item.amount) || 0), 0);
+          const pSum = pList.reduce((acc, item) => acc + (parseFloat(item.amount) || 0), 0);
+          
+          return { bSum, pSum, net: bSum - pSum };
+      };
+
+      const handleAddFinanceDetail = () => {
+          if (!detailsModal.emp) return;
+          const { emp, type, period } = detailsModal;
+          const num = parseFloat(newDetailItem.amount);
+          
+          if (!num || num <= 0) {
+              playSound('error');
+              return alert("Введите корректную сумму!");
+          }
+
+          playSound('input');
+          const newMap = JSON.parse(JSON.stringify(financesMap || {}));
+          if (!newMap[activePvzId]) newMap[activePvzId] = {};
+          if (!newMap[activePvzId][monthKey]) newMap[activePvzId][monthKey] = {};
+          if (!newMap[activePvzId][monthKey][emp.id]) newMap[activePvzId][monthKey][emp.id] = {};
+          
+          const key = `${type}List${period}`;
+          if (!newMap[activePvzId][monthKey][emp.id][key]) newMap[activePvzId][monthKey][emp.id][key] = [];
+          
+          newMap[activePvzId][monthKey][emp.id][key].push({
+              id: Date.now().toString(),
+              amount: num,
+              comment: newDetailItem.comment.trim() || 'Без комментария'
+          });
+
+          setFinancesMap(newMap); 
+          saveCloud({ financesMap: newMap });
+          setNewDetailItem({ isAdding: false, amount: '', comment: '' });
+      };
+
+      const handleRemoveFinanceDetail = (idToRemove) => {
+          const { emp, type, period } = detailsModal;
+          playSound('switch');
+          const newMap = JSON.parse(JSON.stringify(financesMap || {}));
+          const key = `${type}List${period}`;
+          
+          let list = newMap[activePvzId][monthKey][emp.id][key];
+          newMap[activePvzId][monthKey][emp.id][key] = list.filter(item => item.id !== idToRemove);
+          
+          setFinancesMap(newMap);
+          saveCloud({ financesMap: newMap });
+      };
+
+      const calculateDays = (empId, start, end) => {
+        const data = (scheduleMap[activePvzId]?.[monthKey]?.[empId]) || {};
+        let sum = 0;
+        for (let d = start; d <= end; d++) {
+          const v = data[d];
+          if (v === '1') sum += 1; else if (v === '0.5_am' || v === '0.5_pm') sum += 0.5; else if (v && !isNaN(parseFloat(v))) sum += parseFloat(v);
+        }
+        return sum;
+      };
+
+      const totalSalaries = useMemo(() => {
+        return currentEmployees.reduce((acc, emp) => {
+          const d1 = calculateDays(emp.id, 1, 15); 
+          const d2 = calculateDays(emp.id, 16, daysInMonth);
+          const fin1 = getFinDetails(emp.id, 1);
+          const fin2 = getFinDetails(emp.id, 2);
+          const rate = emp.rate || 0;
+          return acc + (d1 * rate + fin1.net) + (d2 * rate + fin2.net);
+        }, 0);
+      }, [currentEmployees, scheduleMap, financesMap, monthKey, activePvzId, daysInMonth]);
+
+      const handleUpdateShift = (empId, day, value) => {
+        if (value === 'custom') {
+          if (!isAdmin && !isOwner) return; 
+          setCustomInputData({ empId, day, val: '' }); setIsCustomInputOpen(true); return;
+        }
+        
+        const today = new Date(); today.setHours(0,0,0,0);
+        const targetDate = new Date(year, month, day);
+        const isPast = targetDate < today;
+
+        if (!isAdmin && !isOwner) {
+            if (empId !== currentUserData?.id) { playSound('error'); alert("Вы можете менять только свой график!"); return; }
+            if (isPast) { playSound('error'); alert("Нельзя редактировать смены за прошедшие дни!"); return; }
+        }
+
+        playSound('input');
+        const newMap = JSON.parse(JSON.stringify(scheduleMap || {}));
+        if (!newMap[activePvzId]) newMap[activePvzId] = {};
+        if (!newMap[activePvzId][monthKey]) newMap[activePvzId][monthKey] = {};
+        if (!newMap[activePvzId][monthKey][empId]) newMap[activePvzId][monthKey][empId] = {};
+        newMap[activePvzId][monthKey][empId][day] = value;
+        setScheduleMap(newMap); saveCloud({ scheduleMap: newMap });
+      };
+
+      const handleRemoveFromScheduleInit = (emp) => {
+          if (!isAdmin && !isOwner) return;
+
+          const empSchedule = scheduleMap[activePvzId]?.[monthKey]?.[emp.id] || {};
+          const hasShifts = Object.values(empSchedule).some(val => val !== "" && val !== null && val !== undefined && val !== "0");
+
+          if (hasShifts) {
+              playSound('error');
+              alert("Ошибка: Нельзя удалить сотрудника, у которого есть заполненные смены. Сначала очистите его график.");
+              return;
+          }
+
+          playSound('switch');
+          setEmpToRemoveFromSchedule(emp);
+      };
+
+      const handleCustomShiftSave = () => {
+        const { empId, day, val } = customInputData;
+        const num = val.replace(',', '.');
+        if (num !== '' && !isNaN(parseFloat(num))) handleUpdateShift(empId, day, num);
+        setIsCustomInputOpen(false);
+      };
+
+      const handleUpdateFinance = (empId, field, val) => {
+        if (!isAdmin && !isOwner) return;
+        const num = parseFloat(val) || 0;
+        if (field === 'rate') {
+          const updated = currentEmployees.map(e => e.id === empId ? {...e, rate: num} : e);
+          const newMap = { ...employeesMap, [dataKey]: updated };
+          setEmployeesMap(newMap); saveCloud({ employeesMap: newMap });
+        }
+      };
+
+      const copyToClipboard = (text) => {
+          const textArea = document.createElement("textarea"); textArea.value = text; document.body.appendChild(textArea); textArea.select(); document.execCommand('copy'); document.body.removeChild(textArea);
+          setShowToast(true); setTimeout(() => setShowToast(false), 2000);
+      };
+
+      const copyEmployeeInvite = () => {
+          playSound('success');
+          const inviteText = `Вход в приложение:\nID сети: ${networkId.toUpperCase()}\nПароль сети: ${accessCode}\nТвой личный ПИН, выдаст админ.`;
+          copyToClipboard(inviteText);
+      };
+
+      const copyWeeklySchedule = () => {
+        const today = new Date();
+        const monday = new Date(today.setDate(today.getDate() - today.getDay() + (today.getDay() === 0 ? -6 : 1)));
+        const pvzName = safePvzList.find(p => p.id === activePvzId)?.name || 'ПВЗ';
+        let msg = `График ${pvzName}.\n`;
+        const daysWeek = ["Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"];
+        for (let i = 0; i < 7; i++) {
+          const d = new Date(monday); d.setDate(monday.getDate() + i);
+          const workers = []; const dKey = `${d.getFullYear()}_${d.getMonth()}`;
+          currentEmployees.forEach(emp => {
+            const s = (scheduleMap[activePvzId]?.[dKey] || {})[emp.id]?.[d.getDate()];
+            if (s === '1') workers.push(emp.name);
+            else if (s === '0.5_am') workers.push(`${emp.name} (до 15:00)`);
+            else if (s === '0.5_pm') workers.push(`${emp.name} (с 15:00)`);
+            else if (s && !isNaN(parseFloat(s))) workers.push(`${emp.name} (${s})`);
+          });
+          msg += `${daysWeek[i]}, ${d.getDate()}: ${workers.length > 0 ? workers.join(', ') : '-'}\n`;
+        }
+        playSound('switch');
+        setShareModal({ isOpen: true, text: msg.trim() });
+      };
+
+      // ЭКРАН АВТОРИЗАЦИИ С КНОПКАМИ ВХОДА И РЕГИСТРАЦИИ
+      if (!networkId || !accessCode || (!isAuthedToNetwork && !isLoading)) {
+        return (
+          <div className="min-h-screen bg-animated-blue flex items-center justify-center p-6 w-full h-full">
+            <div className="bg-white w-full max-w-[340px] rounded-[40px] shadow-2xl overflow-hidden animate-in zoom-in-95">
+              <div className="bg-purple-600 p-8 text-white text-center space-y-4 shadow-sm relative z-10">
+                <div className="bg-white/20 w-16 h-16 rounded-3xl flex items-center justify-center mx-auto shadow-xl">
+                    <i className="fas fa-calendar-alt text-3xl"></i>
+                </div>
+                <h1 className="text-2xl font-black italic tracking-tighter uppercase leading-none">ПВЗ ГРАФИКИ</h1>
+                <p className="text-[10px] text-purple-200 uppercase font-bold tracking-widest">Безопасный доступ</p>
+              </div>
+              <div className="p-8 pt-0 space-y-5 bg-white relative z-0 mt-6">
+                <LockoutMessage />
+                <div className="space-y-1.5">
+                    <label className="text-[10px] font-black text-slate-400 uppercase ml-1">ID Сети (Название)</label>
+                    <input type="text" placeholder="НАПР: ПВЗ-ЦЕНТР" className="w-full bg-slate-50 border-2 border-slate-100 rounded-2xl px-4 py-3.5 text-center font-black uppercase text-slate-700 placeholder-slate-300 outline-none" onChange={(e) => setTempNetworkId(e.target.value)} disabled={isLocked} />
+                </div>
+                <div className="space-y-1.5">
+                    <label className="text-[10px] font-black text-slate-400 uppercase ml-1">Пароль сети</label>
+                    <input type="text" placeholder="КОД ДОСТУПА" className="w-full bg-slate-50 border-2 border-slate-100 rounded-2xl px-4 py-3.5 text-center font-black uppercase text-slate-700 placeholder-slate-300 outline-none" onChange={(e) => setTempAccessCode(e.target.value)} onKeyDown={e => e.key === 'Enter' && handleNetworkLogin()} disabled={isLocked} />
+                </div>
+                <div className="space-y-2 mt-2">
+                    <button onClick={handleNetworkLogin} disabled={isLocked || isLoading} className={`w-full text-white py-4 rounded-3xl font-black text-sm uppercase tracking-widest active:scale-95 shadow-xl transition-colors flex items-center justify-center gap-2 outline-none ${isLocked ? 'bg-slate-400' : 'bg-slate-600 hover:bg-slate-500'}`}>
+                        {isLoading ? <i className="fas fa-spinner fa-spin text-lg"></i> : "Войти"}
+                    </button>
+                    <button onClick={handleNetworkRegister} disabled={isLocked || isLoading} className={`w-full text-slate-500 bg-slate-100 hover:bg-slate-200 py-3 rounded-3xl font-black text-[10px] uppercase tracking-widest active:scale-95 transition-colors flex items-center justify-center gap-2 outline-none ${isLocked ? 'opacity-50' : ''}`}>
+                        {isLoading ? <i className="fas fa-spinner fa-spin"></i> : "Создать новую сеть"}
+                    </button>
+                </div>
+              </div>
+            </div>
+          </div>
+        );
+      }
+
+      if (isLoading) {
+        return <div className="min-h-screen bg-animated-blue flex flex-col items-center justify-center gap-4 w-full h-full"><i className="fas fa-spinner fa-spin text-3xl text-white"></i><p className="text-[10px] font-black text-white/70 uppercase tracking-widest">Загрузка базы...</p></div>;
+      }
+
+      if (!isPinAuthed) {
+          return (
+            <div className="min-h-screen bg-animated-pin flex flex-col items-center justify-center p-6 pb-12 animate-in zoom-in-95 w-full h-full">
+                <div className="text-center mb-8 space-y-3 relative z-10">
+                    <div className="w-16 h-16 bg-white/80 backdrop-blur-md rounded-3xl shadow-sm mx-auto flex items-center justify-center mb-4 border border-white/40">
+                        <i className="fas fa-lock text-indigo-600 text-2xl"></i>
+                    </div>
+                    <h2 className="text-xl font-black text-slate-800 uppercase tracking-tight drop-shadow-md">Введите ПИН</h2>
+                    {isLocked ? (
+                        <LockoutMessage />
+                    ) : (
+                        <>
+                            <div className="flex gap-4 justify-center mt-2 p-3 bg-white/50 backdrop-blur-md rounded-full shadow-inner border border-white/40">
+                                {[0,1,2,3].map(i => <div key={i} className={`pin-dot ${pinData.length > i ? 'active bg-indigo-500 border-indigo-500' : 'border-indigo-200'}`}></div>)}
+                            </div>
+                            <p className="text-[11px] text-slate-700 font-bold uppercase tracking-widest pt-2 drop-shadow-md">Введите ваш 4-значный код</p>
+                        </>
+                    )}
+                </div>
+                <div className="grid grid-cols-3 gap-5 max-w-[260px] mx-auto relative z-10">
+                    {[1,2,3,4,5,6,7,8,9].map(n => <button key={n} onPointerDown={(e) => handlePointerDown(n.toString(), e)} onPointerUp={(e) => handlePointerUp(n.toString(), e)} onPointerCancel={(e) => handlePointerUp(n.toString(), e)} onContextMenu={(e) => e.preventDefault()} className="pin-btn select-none">{n}</button>)}
+                    <button onClick={() => { handleLogout(true); }} className="pin-btn text-rose-500"><i className="fas fa-sign-out-alt"></i></button>
+                    <button onPointerDown={(e) => handlePointerDown('0', e)} onPointerUp={(e) => handlePointerUp('0', e)} onPointerCancel={(e) => handlePointerUp('0', e)} onContextMenu={(e) => e.preventDefault()} className="pin-btn select-none">0</button>
+                    <button onClick={() => setPinData(pinData.slice(0,-1))} className="pin-btn text-slate-500"><i className="fas fa-backspace text-lg"></i></button>
+                </div>
+            </div>
+          );
+      }
+
+      if (isCreatorMode) {
+          const currentDay = new Date().getDate().toString().padStart(2, '0');
+          const currentCreatorPin = `${creatorBasePin}${currentDay}`;
+          return (
+              <div className="min-h-screen bg-purple-900 flex items-start justify-center p-6 pt-10 w-full h-full text-white overflow-y-auto">
+                <div className="bg-slate-800 border border-slate-700 w-full max-w-[340px] rounded-[40px] shadow-2xl p-8 text-center space-y-6 mb-10">
+                    <i className="fas fa-key text-5xl text-purple-500 mb-2"></i>
+                    <h2 className="text-xl font-black uppercase leading-tight">Генератор</h2>
+                    <div className="space-y-3 text-left">
+                        <select value={generateDays} onChange={(e) => setGenerateDays(e.target.value)} className="w-full bg-slate-900 border-2 border-slate-700 rounded-2xl px-4 py-3 font-black text-white outline-none appearance-none">
+                            <option value="14">14 дней</option>
+                            <option value="30">1 месяц</option>
+                            <option value="90">3 месяца</option>
+                            <option value="180">Полгода</option>
+                            <option value="365">1 год</option>
+                        </select>
+                        <select value={generateTier} onChange={(e) => setGenerateTier(e.target.value)} className="w-full bg-slate-900 border-2 border-slate-700 rounded-2xl px-4 py-3 font-black text-white outline-none appearance-none">
+                            <option value="STD">Стандарт (до 2 ПВЗ / 10 сотр.)</option>
+                            <option value="PLS">Плюс (до 6 ПВЗ / 30 сотр.)</option>
+                            <option value="PRO">Про (до 15 ПВЗ / 75 сотр.)</option>
+                            <option value="VIP">Сеть 15+ (Безлимит)</option>
+                        </select>
+                    </div>
+                    <button onClick={async () => {
+                        const days = parseInt(generateDays);
+                        const newKey = createActivationKey(days, generateTier);
+                        setGeneratedKey(newKey);
+                        playSound('success');
+                        try {
+                            await fetch(`${SUPABASE_URL}/rest/v1/pvz_keys`, {
+                                method: 'POST',
+                                headers: sbHeaders,
+                                body: JSON.stringify({
+                                    key_code: newKey,
+                                    days,
+                                    tier: generateTier
+                                })
+                            });
+                        } catch (e) {}
+                    }} className="w-full bg-purple-600 text-white py-4 rounded-2xl font-black uppercase active:scale-95 shadow-md mt-4">Создать ключ</button>
+                    {generatedKey && (
+                        <div className="bg-purple-900/50 p-4 rounded-2xl border border-purple-500/30 cursor-pointer active:scale-95" onClick={() => copyToClipboard(generatedKey)}>
+                            <p className="text-[10px] text-purple-300 font-bold uppercase mb-1">Копировать</p>
+                            <p className="text-lg font-black break-all">{generatedKey}</p>
+                        </div>
+                    )}
+                    <div className="border-t border-purple-500/30 pt-4 mt-4 space-y-3 text-left">
+                        <label className="text-[10px] font-black text-purple-300 uppercase tracking-widest block text-center">Смена базового ПИНа</label>
+                        <div className="flex gap-2 h-12 w-full items-center">
+                            <input type="text" inputMode="numeric" value={newCreatorBasePin} onChange={e => setNewCreatorBasePin(e.target.value.replace(/\D/g, ''))} placeholder={creatorBasePin} className="flex-1 min-w-0 bg-purple-900/50 border border-purple-500/30 rounded-2xl px-4 text-sm font-black text-white outline-none text-center h-full"/>
+                            <button onClick={async () => { if(newCreatorBasePin.length < 5) return alert("Минимум 5 цифр"); await saveCloud({creatorBasePin: newCreatorBasePin}); setCreatorBasePin(newCreatorBasePin); alert("Базовый ПИН обновлен!"); setNewCreatorBasePin(''); }} className="w-12 h-12 shrink-0 bg-emerald-500 text-white rounded-2xl shadow-md active:scale-95 flex items-center justify-center"><i className="fas fa-check"></i></button>
+                        </div>
+                        <p className="text-[9px] text-purple-300 text-center leading-tight pt-1">Ваш ПИН на сегодня:<br/><span className="text-sm font-black text-white">{currentCreatorPin}</span></p>
+                    </div>
+                    <button onClick={() => { setIsCreatorMode(false); }} className="text-[10px] font-black text-slate-400 uppercase pt-4 w-full">Выход</button>
+                </div>
+              </div>
+          );
+      }
+
+      if (isExpired) {
+          return (
+              <div className="min-h-screen bg-slate-900 flex items-start justify-center p-6 pt-16 w-full h-full text-white">
+                <div className="bg-slate-800 border border-slate-700 w-full max-w-[340px] rounded-[40px] shadow-2xl overflow-hidden p-8 text-center space-y-6 mb-10">
+                    <i className="fas fa-lock text-5xl text-rose-500 mb-2"></i>
+                    <h2 className="text-xl font-black uppercase leading-tight">Доступ закрыт</h2>
+                    <p className="text-[11px] text-slate-400 font-bold uppercase bg-slate-900 p-4 rounded-2xl">Подписка истекла.</p>
+                    <LockoutMessage />
+                    <div className="pt-4 border-t border-slate-700 space-y-2">
+                        <input type="text" value={activationInput || ''} onChange={e => setActivationInput(e.target.value)} placeholder="КЛЮЧ АКТИВАЦИИ" className="w-full bg-slate-900 border border-slate-700 rounded-xl px-4 py-4 text-center text-xs font-black outline-none uppercase" disabled={isLocked} />
+                        <button onClick={handleActivateKey} disabled={isLocked} className={`w-full text-white py-4 rounded-xl text-[10px] font-black uppercase active:scale-95 ${isLocked ? 'bg-slate-700 text-slate-500' : 'bg-purple-600'}`}>Активировать</button>
+                    </div>
+                    <button onClick={() => handleLogout(false)} className="text-[10px] font-black text-slate-500 uppercase pt-4 w-full">Выйти из сети</button>
+                </div>
+              </div>
+          );
+      }
+
+      const activePvz = visiblePvzList.find(p => p.id === activePvzId) || visiblePvzList[0] || { name: 'НЕТ ПВЗ' };
+      const daysLeft = expiresAtDate ? Math.ceil((expiresAtDate - Date.now()) / (1000 * 60 * 60 * 24)) : 0;
+      const tierName = currentLimits.name;
+      const maxPvzLabel = currentLimits.maxPvz >= 999 ? '∞' : currentLimits.maxPvz;
+      const maxEmpsLabel = currentLimits.maxEmps >= 999 ? '∞' : currentLimits.maxEmps;
+
+      return (
+        <div className="min-h-screen bg-[#e9ecef] text-slate-900 font-sans pb-10 select-none overflow-x-hidden animate-in fade-in duration-300 w-full h-full">
+          <header className="bg-white border-b sticky top-0 z-50 px-4 py-3 flex justify-between items-center shadow-sm">
+            
+            {/* ШИРОКАЯ ПЛАШКА ПВЗ */}
+            <div 
+               className="bg-indigo-600 text-white min-w-[130px] max-w-[130px] h-[36px] rounded-2xl shadow-md flex items-center relative overflow-hidden cursor-pointer active:scale-95 transition-transform"
+               onClick={() => {
+                  if (pvzLongPressedRef.current) { pvzLongPressedRef.current = false; return; }
+                  if (visiblePvzList.length > 1) { playSound('switch'); setIsPvzPickerOpen(true); }
+               }}
+               onContextMenu={(e) => { e.preventDefault(); if (isOwner) setIsPvzModalOpen(true); }}
+               onMouseDown={() => {
+                  pvzLongPressedRef.current = false;
+                  if (isOwner) pvzLongPressTimer.current = setTimeout(() => { pvzLongPressedRef.current = true; playSound('switch'); setIsPvzModalOpen(true); }, 700);
+               }}
+               onMouseUp={() => clearTimeout(pvzLongPressTimer.current)}
+               onTouchStart={() => {
+                  pvzLongPressedRef.current = false;
+                  if (isOwner) pvzLongPressTimer.current = setTimeout(() => { pvzLongPressedRef.current = true; playSound('switch'); setIsPvzModalOpen(true); }, 700);
+               }}
+               onTouchEnd={() => clearTimeout(pvzLongPressTimer.current)}
+               onTouchCancel={() => clearTimeout(pvzLongPressTimer.current)}
+               onMouseLeave={() => clearTimeout(pvzLongPressTimer.current)}
+            >
+               <div className="flex items-center justify-center w-full px-2 pointer-events-none z-0">
+                 <span className="font-black text-[10px] uppercase truncate text-center flex-1">{activePvz.name || 'ПВЗ'}</span>
+                 {visiblePvzList.length > 1 && (
+                    <div className="w-0 h-0 border-l-[4px] border-l-transparent border-r-[4px] border-r-transparent border-t-[5px] border-t-white opacity-90 shrink-0 ml-1"></div>
+                 )}
+               </div>
+            </div>
+
+            <div className="flex items-center gap-2">
+              {isAdmin && <button onClick={() => setIsModalOpen(true)} className="p-2 bg-slate-50 text-slate-600 rounded-xl border border-slate-100 shadow-sm active:scale-90"><i className="fas fa-user-plus text-base"></i></button>}
+              <button 
+                onClick={() => {
+                  if (roleLongPressedRef.current) { roleLongPressedRef.current = false; return; }
+                  playSound('switch');
+                  if (isOwner || isAdmin) {
+                    setIsSettingsModalOpen(true);
+                  } else {
+                    setIsEmpMenuOpen(true);
+                  }
+                }}
+                onContextMenu={(e) => { e.preventDefault(); }}
+                onMouseDown={() => {
+                  roleLongPressedRef.current = false;
+                  roleLongPressTimer.current = setTimeout(() => {
+                    roleLongPressedRef.current = true;
+                    playSound('switch');
+                    setIsPinAuthed(false); setPinData([]); setSavedPin(''); safeRemove('pvz_saved_pin');
+                  }, 700);
+                }}
+                onMouseUp={() => clearTimeout(roleLongPressTimer.current)}
+                onTouchStart={() => {
+                  roleLongPressedRef.current = false;
+                  roleLongPressTimer.current = setTimeout(() => {
+                    roleLongPressedRef.current = true;
+                    playSound('switch');
+                    setIsPinAuthed(false); setPinData([]); setSavedPin(''); safeRemove('pvz_saved_pin');
+                  }, 700);
+                }}
+                onTouchEnd={() => clearTimeout(roleLongPressTimer.current)}
+                onMouseLeave={() => clearTimeout(roleLongPressTimer.current)}
+                onTouchCancel={() => clearTimeout(roleLongPressTimer.current)}
+                className={`min-w-[110px] px-2 h-[36px] rounded-xl text-[10px] font-black transition-all shadow-md flex items-center justify-center outline-none active:scale-95 ${isOwner ? 'bg-orange-500 text-white border-orange-600' : isAdmin ? 'bg-orange-400 text-white border-orange-500' : 'bg-white text-slate-600 border-slate-200'}`}
+              >
+                <span className="truncate">{currentUserData?.name || 'ВЫХОД'}</span>
+              </button>
+            </div>
+          </header>
+          <main className="p-2 sm:p-4 space-y-4 max-w-[1200px] mx-auto">
+            <div className="flex gap-2">
+              <div className="bg-white rounded-2xl p-2 shadow-sm border border-slate-100 flex items-center justify-between flex-1">
+                <button onClick={() => setCurrentDate(new Date(year, month - 1, 1))} className="p-2 text-slate-300 font-bold hover:text-indigo-500">❮</button>
+                <h2 className="font-bold capitalize text-sm text-slate-800">{monthName} {year}</h2>
+                <button onClick={() => setCurrentDate(new Date(year, month + 1, 1))} className="p-2 text-slate-300 font-bold hover:text-indigo-500">❯</button>
+              </div>
+              <button onClick={copyWeeklySchedule} className="bg-indigo-600 text-white px-4 rounded-2xl shadow-lg active:scale-95"><i className="fas fa-share-nodes text-lg"></i></button>
+            </div>
+            {(!isAdmin && !isOwner && visiblePvzList.length === 0) ? (
+              <div className="bg-white rounded-3xl shadow-lg border border-slate-100 p-8 text-center space-y-4">
+                <div className="w-16 h-16 bg-indigo-50 text-indigo-600 rounded-3xl flex items-center justify-center mx-auto">
+                  <i className="fas fa-user-clock text-2xl"></i>
+                </div>
+                <h3 className="text-sm font-black text-slate-800 uppercase">Вы вошли в сеть {networkId.toUpperCase()}</h3>
+                <p className="text-xs text-slate-500 font-bold leading-relaxed">Ожидайте, пока администратор добавит вас в график ПВЗ на текущий месяц.</p>
+              </div>
+            ) : (
+            <div className="bg-white rounded-3xl shadow-lg border border-slate-100 overflow-x-auto overflow-hidden">
+              <table className="border-collapse table-fixed w-max text-center">
+                <thead>
+                  <tr className="bg-slate-50 border-b text-[10px] font-black text-slate-400 uppercase">
+                    <th className="sticky left-0 z-30 bg-white p-3 text-left border-r w-[120px]">ФИО</th>
+                    {daysArray.map(day => (
+                      <React.Fragment key={day}>
+                        <th className={`p-1 w-[45px] border-r border-slate-100 ${[6,0].includes(new Date(year,month,day).getDay()) ? 'text-rose-500 bg-rose-50/30' : ''}`}>
+                          <div className="text-[7px] opacity-40">{new Intl.DateTimeFormat('ru-RU', { weekday: 'short' }).format(new Date(year, month, day))}</div>
+                          <div className="text-[11px] font-bold text-slate-700">{day}</div>
+                        </th>
+                        {day === 15 && <th className="p-1 bg-indigo-50 text-indigo-700 w-[45px] border-r border-indigo-100 leading-none text-[8px]">1-15<br/>ИТОГ</th>}
+                      </React.Fragment>
+                    ))}
+                    <th className="p-1 bg-indigo-50 text-indigo-700 w-[45px] border-r border-indigo-100 text-center leading-none text-[8px]">16-{daysInMonth}<br/>ИТОГ</th>
+                    <th className="p-1 bg-emerald-50 text-emerald-700 w-[55px] font-black uppercase text-[8px]">Всего</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {currentEmployees.length === 0 && (
+                      <tr><td colSpan={daysInMonth+4} className="p-6 text-xs text-slate-400 font-bold uppercase">В этом ПВЗ нет сотрудников на выбранный месяц</td></tr>
+                  )}
+                  {currentEmployees.map((emp, i) => {
+                    const realToday = new Date();
+                    const isCurrentMonth = realToday.getFullYear() === year && realToday.getMonth() === month;
+                    const todayDate = realToday.getDate();
+                    const todayShift = (scheduleMap[activePvzId]?.[monthKey]?.[emp.id] || {})[todayDate];
+                    const isWorkingToday = isCurrentMonth && todayShift && todayShift !== "" && todayShift !== "0";
+                    return (
+                    <tr key={emp.id || i} className="border-b last:border-0 hover:bg-slate-50/30">
+                      
+                      {/* ФИЗИЧЕСКАЯ ФИОЛЕТОВАЯ ПОЛОСКА СМЕНЫ */}
+                      <td 
+                        className={`sticky left-0 z-20 p-3 font-bold text-[11px] border-r uppercase truncate text-left select-none bg-white text-slate-800 ${(isAdmin || isOwner) ? 'cursor-pointer' : ''} shadow-[4px_0_10px_rgba(0,0,0,0.02)] relative`}
+                        onMouseDown={() => { if(isAdmin || isOwner) empRowLongPressTimer.current = setTimeout(() => handleRemoveFromScheduleInit(emp), 700); }}
+                        onMouseUp={() => clearTimeout(empRowLongPressTimer.current)}
+                        onTouchStart={() => { if(isAdmin || isOwner) empRowLongPressTimer.current = setTimeout(() => handleRemoveFromScheduleInit(emp), 700); }}
+                        onTouchMove={() => clearTimeout(empRowLongPressTimer.current)}
+                        onTouchEnd={() => clearTimeout(empRowLongPressTimer.current)}
+                        onTouchCancel={() => clearTimeout(empRowLongPressTimer.current)}
+                        onMouseLeave={() => clearTimeout(empRowLongPressTimer.current)}
+                        onContextMenu={(e) => { e.preventDefault(); }}
+                      >
+                        {isWorkingToday && (
+                          <div className="absolute left-0 top-0 bottom-0 w-[4px] bg-indigo-500 shadow-[0_0_5px_rgba(99,102,241,0.5)]"></div>
+                        )}
+                        <div className="flex justify-between items-center group pl-1">
+                          <span className="truncate block w-full pr-1">{emp.name || 'БЕЗ ИМЕНИ'}</span>
+                        </div>
+                      </td>
+
+                      {daysArray.map(day => {
+                        const val = (scheduleMap[activePvzId]?.[monthKey]?.[emp.id] || {})[day] || "";
+                        const isPast = (new Date(year, month, day) < new Date().setHours(0,0,0,0));
+                        let isDisabled = false;
+                        if (!isAdmin && !isOwner) {
+                            if (currentUserData?.id !== emp.id) isDisabled = true;
+                            if (isPast) isDisabled = true;
+                        }
+                        let st = val === '1' ? 'bg-green-50 text-green-600' : 
+                                 val === '0.5_am' ? 'bg-rose-50 text-rose-500 border border-rose-100 shadow-sm' : 
+                                 val === '0.5_pm' ? 'bg-orange-50 text-orange-500 border border-orange-100 shadow-sm' : 
+                                 (val ? 'bg-slate-100 text-slate-600 border border-slate-200' : 'bg-transparent text-slate-200');
+                        return (
+                          <React.Fragment key={day}>
+                            <td className="p-1 border-r border-slate-50 relative">
+                              <div
+                                onClick={() => {
+                                  if (!isDisabled) {
+                                    playSound('switch');
+                                    setShiftPickerModal({ isOpen: true, empId: emp.id, empName: emp.name || 'БЕЗ ИМЕНИ', day, currentVal: val });
+                                  }
+                                }}
+                                className={`w-full h-10 flex items-center justify-center rounded-xl text-[12px] font-black ${st} ${isDisabled ? (val ? 'opacity-50' : '') : 'cursor-pointer active:scale-90 transition-transform'}`}
+                              >
+                                {val === '1' ? '1' : (val === '0.5_am' || val === '0.5_pm' ? '0.5' : (val || '-'))}
+                              </div>
+                            </td>
+                            {day === 15 && <td className="bg-indigo-50/40 font-bold text-indigo-700 text-[11px]">{calculateDays(emp.id, 1, 15)}</td>}
+                          </React.Fragment>
+                        );
+                      })}
+                      <td className="bg-indigo-50/40 font-bold text-indigo-700 text-[11px]">{calculateDays(emp.id, 16, daysInMonth)}</td>
+                      <td className="bg-emerald-50/40 font-black text-emerald-800 text-[11px]">{calculateDays(emp.id, 1, daysInMonth)}</td>
+                    </tr>
+                  )})}
+                </tbody>
+              </table>
+            </div>
+            )}
+            <div className="p-3 bg-white rounded-3xl border border-slate-100 flex flex-wrap gap-4 text-[9px] font-black uppercase shadow-sm justify-center">
+              <div className="flex items-center gap-2"><div className="w-3 h-3 rounded-full bg-green-500 shadow-sm"></div> <span className="text-slate-500">1 — Смена</span></div>
+              <div className="flex items-center gap-2"><div className="w-3 h-3 rounded-full bg-rose-100 border border-rose-200 shadow-sm"></div> <span className="text-slate-500">0.5 — До 15:00</span></div>
+              <div className="flex items-center gap-2"><div className="w-3 h-3 rounded-full bg-orange-100 border border-orange-200 shadow-sm"></div> <span className="text-slate-500">0.5 — С 15:00</span></div>
+              <div className="flex items-center gap-2"><div className="w-3 h-3 rounded-full bg-slate-400 shadow-sm"></div> <span className="text-slate-500">Вручную</span></div>
+            </div>
+            {(isAdmin || isOwner) && (
+              <div className="space-y-3 mt-4">
+                <div className="bg-white rounded-3xl shadow-md border border-slate-100 overflow-hidden transition-all">
+                  <div
+                    onClick={() => { playSound('switch'); setIsFinanceOpen(prev => !prev); }}
+                    className="bg-gradient-to-r from-[#5b687c] to-[#707e93] px-5 py-3.5 flex items-center justify-between text-white cursor-pointer active:opacity-90 transition-opacity"
+                  >
+                    <div className="flex items-center gap-2.5">
+                      <i className="fas fa-wallet text-indigo-200"></i>
+                      <h3 className="font-bold text-[11px] uppercase tracking-widest">Финансовый расчет</h3>
+                    </div>
+                    <i className={`fas fa-chevron-down text-xs text-white/75 transition-transform duration-200 ${isFinanceOpen ? 'rotate-180' : ''}`}></i>
+                  </div>
+                  {isFinanceOpen && (
+                  <div className="overflow-x-auto">
+                    <table className="border-collapse table-fixed w-max text-center">
+                      <thead>
+                        <tr className="bg-slate-50 border-b text-[10px] font-black text-slate-400 uppercase">
+                          <th className="sticky left-0 z-30 bg-white p-2 border-r w-[120px]">ФИО</th>
+                          <th className="p-1 border-r w-[70px]">СТАВКА</th>
+                          <th colSpan={3} className="bg-blue-50/30 border-r border-blue-100 text-blue-700 w-[210px]">1 — 15 ЧИСЛО</th>
+                          <th colSpan={3} className="bg-indigo-50/30 border-r border-indigo-100 text-indigo-700 w-[210px]">16 — {daysInMonth} ЧИСЛО</th>
+                          <th className="p-2 border-r w-[90px] text-slate-600 uppercase">ИТОГО</th>
+                          <th className="bg-emerald-100 text-emerald-900 w-[120px] font-black">ОБЩИЙ РАСХОД</th>
+                        </tr>
+                        <tr className="bg-white border-b text-[8px] font-bold text-slate-400 uppercase">
+                          <th className="sticky left-0 bg-white border-r"></th><th className="border-r">₽/ДЕНЬ</th>
+                          <th className="w-[70px]">ДНИ</th><th className="w-[70px]">ДОП.</th><th className="w-[70px] border-r border-blue-100">СУММА</th>
+                          <th className="w-[70px]">ДНИ</th><th className="w-[70px]">ДОП.</th><th className="w-[70px] border-r border-indigo-100">СУММА</th>
+                          <th className="border-r">₽</th><th>ЗА ПВЗ</th>
+                        </tr>
+                      </thead>
+                      <tbody className="text-[11px] font-bold">
+                        {currentEmployees.map((emp, idx) => {
+                          const d1 = calculateDays(emp.id, 1, 15); const d2 = calculateDays(emp.id, 16, daysInMonth);
+                          const fin1 = getFinDetails(emp.id, 1);
+                          const fin2 = getFinDetails(emp.id, 2);
+                          const rate = emp.rate || 0; 
+                          const s1 = (d1 * rate) + fin1.net; 
+                          const s2 = (d2 * rate) + fin2.net;
+                          return (
+                            <tr key={emp.id || idx} className="border-b hover:bg-slate-50">
+                              <td className="sticky left-0 bg-white p-3 border-r text-[10px] font-black text-slate-700 text-left uppercase truncate">{emp.name || 'БЕЗ ИМЕНИ'}</td>
+                              <td className="p-1 border-r text-center"><input type="number" value={rate || ''} onChange={e => handleUpdateFinance(emp.id, 'rate', e.target.value)} className="w-full text-center bg-slate-50/50 rounded-lg py-2 outline-none font-black"/></td>
+                              <td className="text-center opacity-30">{d1}</td>
+                              <td className="p-1 text-center w-[70px]">
+                                  <div className={`w-full text-center rounded-lg py-2 font-black text-[11px] ${fin1.net > 0 ? 'bg-emerald-50/80 text-emerald-700' : fin1.net < 0 ? 'bg-rose-50/80 text-rose-700' : 'bg-slate-50/50 text-slate-400'}`}>
+                                      {fin1.net !== 0 ? (fin1.net > 0 ? `+${fin1.net}` : fin1.net) : '-'}
+                                  </div>
+                              </td>
+                              <td className="text-purple-700 bg-purple-50/50 border-r border-blue-100 text-center">{s1.toLocaleString()}</td>
+                              <td className="text-center opacity-30">{d2}</td>
+                              <td className="p-1 text-center w-[70px]">
+                                  <div className={`w-full text-center rounded-lg py-2 font-black text-[11px] ${fin2.net > 0 ? 'bg-emerald-50/80 text-emerald-700' : fin2.net < 0 ? 'bg-rose-50/80 text-rose-700' : 'bg-slate-50/50 text-slate-400'}`}>
+                                      {fin2.net !== 0 ? (fin2.net > 0 ? `+${fin2.net}` : fin2.net) : '-'}
+                                  </div>
+                              </td>
+                              <td className="text-purple-700 bg-purple-50/50 border-r border-indigo-100 text-center">{s2.toLocaleString()}</td>
+                              <td className="text-slate-900 font-black border-r border-slate-100 text-center">{(s1 + s2).toLocaleString()}</td>
+                              {idx === 0 && (
+                                <td rowSpan={currentEmployees.length} className="bg-emerald-50 text-center text-emerald-900 border-l border-emerald-100 align-middle p-4">
+                                  <div className="text-[18px] font-black">{totalSalaries.toLocaleString()} ₽</div>
+                                  <div className="text-[8px] text-emerald-600 mt-1 opacity-60 uppercase">Фонд за месяц</div>
+                                </td>
+                              )}
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                  )}
+                </div>
+                <div className="bg-white rounded-3xl shadow-md border border-slate-100 overflow-hidden transition-all">
+                    <div
+                      onClick={() => { playSound('switch'); setIsPenaltiesOpen(prev => !prev); }}
+                      className="bg-gradient-to-r from-[#5b687c] to-[#707e93] px-5 py-3.5 flex items-center justify-between text-white cursor-pointer active:opacity-90 transition-opacity"
+                    >
+                        <div className="flex items-center gap-2.5">
+                          <i className="fas fa-balance-scale text-emerald-200"></i>
+                          <h3 className="font-bold text-[11px] uppercase tracking-widest">Премии и Штрафы (Детализация)</h3>
+                        </div>
+                        <i className={`fas fa-chevron-down text-xs text-white/75 transition-transform duration-200 ${isPenaltiesOpen ? 'rotate-180' : ''}`}></i>
+                    </div>
+                    {isPenaltiesOpen && (
+                    <div className="overflow-x-auto">
+                        <table className="border-collapse table-fixed w-max text-center">
+                            <thead>
+                                <tr className="bg-slate-50 border-b text-[10px] font-black text-slate-400 uppercase">
+                                    <th rowSpan={2} className="sticky left-0 z-30 bg-white p-2 border-r w-[120px]">ФИО</th>
+                                    <th colSpan={3} className="bg-blue-50/30 border-r border-blue-100 text-blue-700 w-[240px]">1 — 15 ЧИСЛО</th>
+                                    <th colSpan={3} className="bg-indigo-50/30 border-r border-indigo-100 text-indigo-700 w-[240px]">16 — {daysInMonth} ЧИСЛО</th>
+                                    <th rowSpan={2} className="bg-purple-50 text-purple-900 w-[100px] font-black border-l border-purple-100">ИТОГО МЕСЯЦ</th>
+                                </tr>
+                                <tr className="bg-white border-b text-[8px] font-bold text-slate-400 uppercase">
+                                    <th className="w-[80px] text-emerald-600 border-r border-slate-50">Надбавка</th><th className="w-[80px] text-rose-600 border-r border-slate-50">Штраф</th><th className="w-[80px] border-r border-blue-100">Итого 1-15</th>
+                                    <th className="w-[80px] text-emerald-600 border-r border-slate-50">Надбавка</th><th className="w-[80px] text-rose-600 border-r border-slate-50">Штраф</th><th className="w-[80px] border-r border-indigo-100">Итого 16-{daysInMonth}</th>
+                                </tr>
+                            </thead>
+                            <tbody className="text-[11px] font-bold">
+                                {currentEmployees.map((emp) => {
+                                    const fin1 = getFinDetails(emp.id, 1);
+                                    const fin2 = getFinDetails(emp.id, 2);
+                                    return (
+                                        <tr key={emp.id} className="border-b hover:bg-slate-50">
+                                            <td className="sticky left-0 bg-white p-3 border-r text-[10px] font-black text-slate-700 text-left uppercase truncate">{emp.name}</td>
+                                            <td className="p-1 border-r border-slate-100 bg-emerald-50/20 text-emerald-600 cursor-pointer hover:bg-emerald-50 transition-colors" onClick={() => { playSound('switch'); setDetailsModal({isOpen: true, emp, type: 'bonus', period: 1})}}>
+                                                <div className="w-full h-full flex items-center justify-center min-h-[32px]">{fin1.bSum > 0 ? `+${fin1.bSum}` : <span className="opacity-30">+</span>}</div>
+                                            </td>
+                                            <td className="p-1 border-r border-slate-100 bg-rose-50/20 text-rose-600 cursor-pointer hover:bg-rose-50 transition-colors" onClick={() => { playSound('switch'); setDetailsModal({isOpen: true, emp, type: 'penalty', period: 1})}}>
+                                                <div className="w-full h-full flex items-center justify-center min-h-[32px]">{fin1.pSum > 0 ? `-${fin1.pSum}` : <span className="opacity-30">-</span>}</div>
+                                            </td>
+                                            <td className="p-2 border-r border-blue-100 text-slate-800 bg-blue-50/10 font-black">{fin1.net !== 0 ? fin1.net : '-'}</td>
+                                            <td className="p-1 border-r border-slate-100 bg-emerald-50/20 text-emerald-600 cursor-pointer hover:bg-emerald-50 transition-colors" onClick={() => { playSound('switch'); setDetailsModal({isOpen: true, emp, type: 'bonus', period: 2})}}>
+                                                <div className="w-full h-full flex items-center justify-center min-h-[32px]">{fin2.bSum > 0 ? `+${fin2.bSum}` : <span className="opacity-30">+</span>}</div>
+                                            </td>
+                                            <td className="p-1 border-r border-slate-100 bg-rose-50/20 text-rose-600 cursor-pointer hover:bg-rose-50 transition-colors" onClick={() => { playSound('switch'); setDetailsModal({isOpen: true, emp, type: 'penalty', period: 2})}}>
+                                                <div className="w-full h-full flex items-center justify-center min-h-[32px]">{fin2.pSum > 0 ? `-${fin2.pSum}` : <span className="opacity-30">-</span>}</div>
+                                            </td>
+                                            <td className="p-2 border-r border-indigo-100 text-slate-800 bg-indigo-50/10 font-black">{fin2.net !== 0 ? fin2.net : '-'}</td>
+                                            <td className="p-2 bg-purple-50/50 text-purple-900 border-l border-purple-100 font-black">{fin1.net + fin2.net !== 0 ? fin1.net + fin2.net : '-'}</td>
+                                        </tr>
+                                    )
+                                })}
+                            </tbody>
+                        </table>
+                    </div>
+                    )}
+                </div>
+              </div>
+            )}
+          </main>
+          {detailsModal.isOpen && (
+            <div className="fixed inset-0 z-[110] flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm w-full h-full">
+                <div className="bg-white w-full max-w-[320px] rounded-3xl shadow-2xl overflow-hidden border border-slate-100 animate-in zoom-in-95 flex flex-col max-h-[80vh]">
+                    <div className={`p-4 text-white flex justify-between items-center shrink-0 ${detailsModal.type === 'bonus' ? 'bg-emerald-500' : 'bg-rose-500'}`}>
+                        <h3 className="font-bold text-[11px] uppercase tracking-widest">
+                            <i className={`fas ${detailsModal.type === 'bonus' ? 'fa-plus-circle' : 'fa-minus-circle'} mr-2`}></i>
+                            {detailsModal.type === 'bonus' ? 'Надбавки' : 'Штрафы'} ({detailsModal.period === 1 ? '1-15' : `16-${daysInMonth}`})
+                        </h3>
+                        <button onClick={() => { setDetailsModal({isOpen: false, emp: null, type: '', period: 1}); setNewDetailItem({isAdding: false, amount: '', comment: ''}); }}><i className="fas fa-xmark text-lg"></i></button>
+                    </div>
+                    <div className="p-5 overflow-y-auto custom-scrollbar flex-1 space-y-4">
+                        <div className="text-center mb-2">
+                            <p className="text-sm font-black text-slate-800 uppercase">{detailsModal.emp.name}</p>
+                            <p className="text-[10px] text-slate-500 font-bold uppercase mt-1">Текущая сумма: <span className={detailsModal.type === 'bonus' ? 'text-emerald-600' : 'text-rose-600'}>{
+                                getFinDetails(detailsModal.emp.id, detailsModal.period)[detailsModal.type === 'bonus' ? 'bSum' : 'pSum']
+                            } ₽</span></p>
+                        </div>
+                        <div className="space-y-2">
+                            {(() => {
+                                const fin = financesMap[activePvzId]?.[monthKey]?.[detailsModal.emp.id] || {};
+                                const list = getSafeArr(fin[`${detailsModal.type}List${detailsModal.period}`]);
+                                return (
+                                    <>
+                                        {list.length === 0 && <p className="text-[10px] text-slate-400 text-center py-2 uppercase">Записей нет</p>}
+                                        {list.map(item => (
+                                            <div key={item.id} className="flex justify-between items-center p-2.5 bg-slate-50 rounded-2xl border border-slate-100 shadow-sm">
+                                                <div>
+                                                    <div className={`font-black text-xs ${detailsModal.type === 'bonus' ? 'text-emerald-600' : 'text-rose-600'}`}>
+                                                        {detailsModal.type === 'bonus' ? '+' : '-'}{item.amount} ₽
+                                                    </div>
+                                                    <div className="text-[10px] text-slate-500 font-bold leading-tight mt-0.5">{item.comment}</div>
+                                                </div>
+                                                <button onClick={() => handleRemoveFinanceDetail(item.id)} className="p-2 text-slate-300 hover:text-rose-500 transition-colors"><i className="fas fa-trash-can text-sm"></i></button>
+                                            </div>
+                                        ))}
+                                    </>
+                                );
+                            })()}
+                        </div>
+                        {!newDetailItem.isAdding ? (
+                            <button onClick={() => { playSound('switch'); setNewDetailItem({...newDetailItem, isAdding: true}); }} className="w-full bg-slate-100 text-slate-600 py-3.5 rounded-2xl font-black text-[10px] uppercase active:scale-95 transition-all hover:bg-slate-200 mt-2">
+                                <i className="fas fa-plus mr-2"></i>Добавить запись
+                            </button>
+                        ) : (
+                            <div className="flex flex-col gap-2 p-3.5 bg-slate-50 rounded-2xl border border-slate-200 mt-2 animate-in fade-in">
+                                <input autoFocus type="text" inputMode="numeric" placeholder="Сумма (₽)" value={newDetailItem.amount} onChange={e => setNewDetailItem({...newDetailItem, amount: e.target.value.replace(/\D/g, '')})} className="w-full bg-white border border-slate-200 rounded-xl px-3 py-2.5 text-xs font-black outline-none focus:border-indigo-400"/>
+                                <input type="text" placeholder="Комментарий (необязательно)" value={newDetailItem.comment} onChange={e => setNewDetailItem({...newDetailItem, comment: e.target.value})} className="w-full bg-white border border-slate-200 rounded-xl px-3 py-2.5 text-xs font-bold outline-none focus:border-indigo-400"/>
+                                <div className="flex gap-2 pt-1">
+                                    <button onClick={() => setNewDetailItem({isAdding: false, amount:'', comment:''})} className="flex-1 bg-slate-200 text-slate-600 py-2.5 rounded-xl font-black text-[10px] uppercase active:scale-95">Отмена</button>
+                                    <button onClick={handleAddFinanceDetail} className="flex-1 bg-emerald-500 text-white py-2.5 rounded-xl font-black text-[10px] uppercase active:scale-95 shadow-md flex items-center justify-center gap-1"><i className="fas fa-check"></i></button>
+                                </div>
+                            </div>
+                        )}
+                    </div>
+                </div>
+            </div>
+          )}
+          {isModalOpen && (
+            <div className="fixed inset-0 z-[100] flex items-start justify-center p-4 pt-16 bg-slate-900/40 backdrop-blur-sm overflow-y-auto w-full h-full">
+              <div className="bg-white w-full max-w-xs rounded-3xl shadow-2xl overflow-hidden border border-slate-100 mb-20">
+                <div className="bg-slate-700 p-4 text-white flex justify-between items-center">
+                  <h3 className="font-bold text-[10px] uppercase tracking-widest"><i className="fas fa-user-plus mr-2"></i>Сотрудник в график</h3>
+                  <button onClick={() => setIsModalOpen(false)}><i className="fas fa-xmark text-lg"></i></button>
+                </div>
+                <div className="p-6 space-y-4 text-center">
+                  <div className="max-h-40 overflow-y-auto space-y-1 custom-scrollbar text-left">
+                     {getSafeArr(networkEmployees).filter(ne => !currentEmployees.find(ce => ce.id === ne.id)).map((emp, i) => (
+                         <button key={emp.id || i} onClick={() => {
+                             const newMap = { ...employeesMap, [dataKey]: [...currentEmployees, { id: emp.id, name: emp.name, rate: 2000 }] };
+                             setEmployeesMap(newMap); saveCloud({ employeesMap: newMap });
+                             setIsModalOpen(false);
+                         }} className="w-full bg-slate-50 p-3 rounded-xl font-bold text-xs uppercase text-slate-700 hover:bg-indigo-50 border border-slate-100 shadow-sm flex justify-between items-center">
+                             <span className="truncate">{emp.name || 'БЕЗ ИМЕНИ'}</span>
+                             <span className="text-[10px] opacity-50 ml-2 shrink-0">{emp.pin}</span>
+                         </button>
+                     ))}
+                     {getSafeArr(networkEmployees).length === 0 && <p className="text-[10px] text-slate-400">Глобальная база пуста.</p>}
+                  </div>
+                </div>
+              </div>
+            </div>
+          )}
+          {isPvzModalOpen && (
+            <div className="fixed inset-0 z-[100] flex items-start justify-center p-4 pt-10 bg-slate-900/40 backdrop-blur-sm overflow-y-auto w-full h-full">
+              <div className="bg-white w-full max-w-sm rounded-3xl shadow-2xl overflow-hidden border border-slate-100 flex flex-col max-h-[90vh] mb-20">
+                <div className="bg-slate-700 p-4 text-white flex justify-between items-center shrink-0">
+                  <h3 className="font-bold text-[10px] uppercase tracking-widest"><i className="fas fa-store mr-2"></i>Настройки ПВЗ</h3>
+                  <button onClick={() => setIsPvzModalOpen(false)}><i className="fas fa-xmark text-lg"></i></button>
+                </div>
+                <div className="p-6 space-y-6 overflow-y-auto custom-scrollbar">
+                    <div className="space-y-4">
+                      <h4 className="text-[10px] font-black text-slate-400 uppercase tracking-widest flex justify-between items-center">
+                        <span>Список ПВЗ</span>
+                        <span className={getSafeArr(pvzList).length >= currentLimits.maxPvz ? 'text-rose-500' : 'text-indigo-500'}>
+                          {getSafeArr(pvzList).length} / {maxPvzLabel}
+                        </span>
+                      </h4>
+                      <div className="space-y-2 pr-1">
+                        {getSafeArr(pvzList).map((p, i) => (
+                          <div key={p.id || i} className="bg-slate-50 p-2.5 rounded-2xl flex items-center justify-between border border-slate-100">
+                            {editingPvzId === p.id ? (
+                              <div className="flex items-center gap-2 w-full">
+                                <input autoFocus value={tempPvzName || ''} onChange={e => setTempPvzName(e.target.value)} className="flex-1 bg-white border border-slate-200 rounded-xl px-2 py-1.5 text-xs uppercase font-bold outline-none"/>
+                                <button onClick={() => renamePvz(p.id)} className="bg-green-500 text-white p-1.5 rounded-xl shadow-sm"><i className="fas fa-check text-sm"></i></button>
+                              </div>
+                            ) : (
+                              <span className="font-bold text-xs uppercase truncate pr-2 text-slate-700 ml-1">{p.name || 'ПВЗ'}</span>
+                            )}
+                            {!editingPvzId && (
+                              <div className="flex gap-2 shrink-0">
+                                <button onClick={() => { setEditingPvzId(p.id); setTempPvzName(p.name || ''); }} className="text-slate-400 p-1 hover:text-indigo-600"><i className="fas fa-pen text-sm"></i></button>
+                                {getSafeArr(pvzList).length > 1 && <button onClick={() => { const nl = getSafeArr(pvzList).filter(pvz => pvz.id !== p.id); setPvzList(nl); saveCloud({pvzList: nl}); if (activePvzId === p.id) setActivePvzId(nl[0].id); }} className="text-rose-400 p-1 hover:text-rose-600"><i className="fas fa-trash-can text-sm"></i></button>}
+                              </div>
+                            )}
+                          </div>
+                        ))}
+                      </div>
+                      <div className="flex gap-2 pt-2 border-t border-slate-100">
+                        <input value={newPvzName || ''} onChange={e => setNewPvzName(e.target.value)} placeholder="Добавить ПВЗ" className="flex-1 bg-slate-50 border border-slate-200 rounded-2xl px-4 py-2.5 text-xs font-bold uppercase outline-none focus:bg-white transition-all"/>
+                        <button onClick={handleAddPvz} className="bg-green-500 text-white p-2.5 rounded-2xl font-bold shadow-md active:scale-90 px-4"><i className="fas fa-plus"></i></button>
+                      </div>
+                    </div>
+                </div>
+              </div>
+            </div>
+          )}
+          {isSettingsModalOpen && (
+            <div className="fixed inset-0 z-[100] flex items-start justify-center p-4 pt-10 bg-slate-900/40 backdrop-blur-sm overflow-y-auto w-full h-full">
+              <div className="bg-white w-full max-w-sm rounded-3xl shadow-2xl overflow-hidden border border-slate-100 flex flex-col max-h-[90vh] mb-20">
+                <div className="bg-slate-700 p-4 text-white flex justify-between items-center shrink-0">
+                  <h3 className="font-bold text-[10px] uppercase tracking-widest"><i className={`fas ${isOwner ? 'fa-crown' : 'fa-users'} mr-2`}></i>{isOwner ? 'Настройки Владельца' : 'База Администратора'}</h3>
+                  <button onClick={() => setIsSettingsModalOpen(false)}><i className="fas fa-xmark text-lg"></i></button>
+                </div>
+                <div className="p-6 space-y-6 overflow-y-auto custom-scrollbar">
+                    <div className="space-y-4">
+                      <h4 className="text-[10px] font-black text-slate-400 uppercase tracking-widest flex justify-between items-center">
+                        <span>База Сотрудников</span>
+                        <span className={getSafeArr(networkEmployees).length >= currentLimits.maxEmps ? 'text-rose-500' : 'text-indigo-500'}>
+                          {getSafeArr(networkEmployees).length} / {maxEmpsLabel}
+                        </span>
+                      </h4>
+                      <div className="max-h-40 overflow-y-auto space-y-2 pr-1 custom-scrollbar">
+                        {getSafeArr(networkEmployees).map((emp, i) => {
+                          const isEditing = editingEmpId === emp.id;
+                          return (
+                          <div key={emp.id || i} className="bg-slate-50 p-2.5 rounded-2xl flex items-center justify-between border border-slate-100">
+                             {isEditing ? (
+                                 <div className="flex flex-col gap-2 w-full pr-2">
+                                     <input autoFocus value={editEmpName} onChange={e => setEditEmpName(e.target.value)} placeholder="ИМЯ" className="w-full bg-white border border-slate-200 rounded-xl px-2 py-1.5 text-xs font-bold uppercase outline-none"/>
+                                     <input value={editEmpPin} onChange={e => setEditEmpPin(e.target.value.replace(/\D/g, '').slice(0,4))} type="text" inputMode="numeric" placeholder="ПИН" className="w-full bg-white border border-slate-200 rounded-xl px-2 py-1.5 text-xs font-bold outline-none"/>
+                                 </div>
+                             ) : (
+                                 <div>
+                                     <div className="font-bold text-xs uppercase text-slate-700">{emp.name || 'БЕЗ ИМЕНИ'}</div>
+                                     <div className="text-[9px] text-indigo-500 font-bold uppercase tracking-widest">ПИН: {emp.pin}</div>
+                                 </div>
+                             )}
+                             <div className="flex items-center gap-2 shrink-0">
+                                 {isEditing ? (
+                                     <button onClick={() => saveEditEmployee(emp.id)} className="bg-green-500 text-white p-1.5 rounded-xl shadow-sm"><i className="fas fa-check text-sm"></i></button>
+                                 ) : (
+                                     <>
+                                         <button onClick={() => { setEditingEmpId(emp.id); setEditEmpName(emp.name); setEditEmpPin(emp.pin); }} className="text-slate-400 p-1 hover:text-indigo-600"><i className="fas fa-pen text-sm"></i></button>
+                                         {empToDelete === emp.id ? (
+                                             <div className="flex gap-1 items-center bg-rose-100 px-1 rounded-lg">
+                                                 <button onClick={() => setEmpToDelete(null)} className="text-slate-400 p-1"><i className="fas fa-xmark text-xs"></i></button>
+                                                 <button onClick={() => {
+                                                     const nl = getSafeArr(networkEmployees).filter(e => e.id !== emp.id);
+                                                     setNetworkEmployees(nl); saveCloud({networkEmployees: nl});
+                                                     setEmpToDelete(null);
+                                                 }} className="text-rose-500 font-black text-[9px] uppercase p-1">Удалить</button>
+                                             </div>
+                                         ) : (
+                                             <button onClick={() => setEmpToDelete(emp.id)} className="text-rose-400 p-1 hover:text-rose-600"><i className="fas fa-trash-can text-sm"></i></button>
+                                         )}
+                                     </>
+                                 )}
+                             </div>
+                          </div>
+                        )})}
+                        {getSafeArr(networkEmployees).length === 0 && <p className="text-[9px] text-slate-300 text-center py-4 uppercase">Нет сотрудников</p>}
+                      </div>
+                      <div className="flex gap-2 pt-2 border-t border-slate-100">
+                         <input value={newEmployeeName || ''} onChange={e => setNewEmployeeName(e.target.value)} placeholder="ФАМИЛИЯ ИМЯ" className="w-[60%] bg-slate-50 border border-slate-200 rounded-2xl px-3 py-2.5 text-xs font-bold uppercase outline-none"/>
+                         <input value={newEmployeePin || ''} onChange={e => setNewEmployeePin(e.target.value.replace(/\D/g, '').slice(0,4))} type="text" inputMode="numeric" placeholder="ПИН" className="w-[40%] bg-slate-50 border border-slate-200 rounded-2xl px-2 py-2.5 text-xs font-bold text-center outline-none"/>
+                      </div>
+                      <button onClick={() => {
+                          if(!newEmployeeName || newEmployeePin.length < 4) return alert('Введите имя и 4 цифры ПИН-кода');
+                          const safeEmps = getSafeArr(networkEmployees);
+                          if (safeEmps.length >= currentLimits.maxEmps) {
+                              playSound('error');
+                              return alert(`Достигнут лимит тарифа «${currentLimits.name}» (максимум сотрудников в базе сети: ${currentLimits.maxEmps}).\n\nПерейдите на более высокий тариф или удалите неактивных сотрудников.`);
+                          }
+                          const isDuplicate = safeEmps.some(e => e.pin === newEmployeePin) || newEmployeePin === adminPassword || newEmployeePin === ownerPassword || newEmployeePin === "99999";
+                          if (isDuplicate) return alert('Этот ПИН-код уже используется! Введите другой.');
+                          const nl = [...safeEmps, {id: Date.now().toString(), name: newEmployeeName.trim().toUpperCase(), pin: newEmployeePin}];
+                          setNetworkEmployees(nl); saveCloud({networkEmployees: nl});
+                          setNewEmployeeName(''); setNewEmployeePin('');
+                      }} className="w-full bg-indigo-500 text-white p-2.5 rounded-2xl font-bold shadow-md active:scale-90 text-[10px] uppercase">Добавить в базу</button>
+                    </div>
+                    {(isOwner || isAdmin) && (
+                        <div className="border-t border-slate-100 pt-4">
+                          <button onClick={copyEmployeeInvite} className="w-full bg-indigo-500 text-white p-2.5 rounded-2xl font-bold shadow-md active:scale-90 text-[10px] uppercase">
+                            Скопировать приглашение для сотрудников
+                          </button>
+                        </div>
+                    )}
+                    {isOwner && (
+                        <>
+                            <div className="border-t border-slate-100 pt-4 space-y-3">
+                              <h4 className="text-[10px] font-black text-slate-400 uppercase tracking-widest flex justify-between">
+                                  <span>Тариф: {tierName}</span>
+                                  <span className={`${daysLeft < 3 ? 'text-rose-500' : 'text-emerald-500'}`}>Осталось: {daysLeft} дн.</span>
+                              </h4>
+                              <p className="text-[9px] text-slate-400 font-bold uppercase -mt-1">
+                                Лимит сети: до {maxPvzLabel} ПВЗ • до {maxEmpsLabel} сотрудников
+                              </p>
+                              <div className="flex gap-2">
+                                <input type="text" value={activationInput || ''} onChange={e => setActivationInput(e.target.value)} placeholder="Ключ активации" className="flex-1 bg-slate-50 border border-slate-200 rounded-2xl px-4 py-2.5 text-xs font-bold text-slate-700 outline-none uppercase"/>
+                                <button onClick={handleActivateKey} className="bg-slate-700 text-white p-2.5 rounded-2xl shadow-md active:scale-90 px-4"><i className="fas fa-gem"></i></button>
+                              </div>
+                            </div>
+                            <div className="border-t border-slate-100 pt-4 space-y-3">
+                              <h4 className="text-[10px] font-black text-slate-400 uppercase tracking-widest">Смена пароля сети</h4>
+                              <div className="flex gap-2">
+                                <input type="text" value={newAccessCode || ''} onChange={e => setNewAccessCode(e.target.value)} placeholder={accessCode} className="flex-1 bg-rose-50 border border-rose-100 rounded-2xl px-4 py-2.5 text-xs font-bold text-rose-700 outline-none"/>
+                                <button onClick={handleChangeAccessCode} className="bg-slate-700 text-white p-2.5 rounded-2xl shadow-md active:scale-90 px-4"><i className="fas fa-shield-halved"></i></button>
+                              </div>
+                            </div>
+                            <div className="border-t border-slate-100 pt-4 space-y-3">
+                              <h4 className="text-[10px] font-black text-slate-400 uppercase tracking-widest">Смена ПИН Админа</h4>
+                              <div className="flex gap-2">
+                                <input type="text" inputMode="numeric" value={newAdminPassword || ''} onChange={e => setNewAdminPassword(e.target.value.replace(/\D/g, ''))} placeholder={adminPassword} className="flex-1 bg-orange-50 border border-orange-100 rounded-2xl px-4 py-2.5 text-xs font-bold text-orange-700 outline-none"/>
+                                <button onClick={async () => { if(newAdminPassword.length < 4) return alert("ПИН должен быть от 4 цифр"); await saveCloud({adminPassword: newAdminPassword}); setAdminPassword(newAdminPassword); alert("Успешно"); setNewAdminPassword(''); }} className="bg-slate-700 text-white p-2.5 rounded-2xl shadow-md active:scale-90 px-4"><i className="fas fa-user-lock"></i></button>
+                              </div>
+                            </div>
+                            <div className="border-t border-slate-100 pt-4 space-y-3">
+                              <h4 className="text-[10px] font-black text-slate-400 uppercase tracking-widest">Смена ПИН Владельца</h4>
+                              <div className="flex gap-2">
+                                <input type="text" inputMode="numeric" value={newOwnerPassword || ''} onChange={e => setNewOwnerPassword(e.target.value.replace(/\D/g, ''))} placeholder={ownerPassword} className="flex-1 bg-purple-50 border border-purple-100 rounded-2xl px-4 py-2.5 text-xs font-bold text-purple-700 outline-none"/>
+                                <button onClick={async () => { if(newOwnerPassword.length < 4) return alert("ПИН должен быть от 4 цифр"); await saveCloud({ownerPassword: newOwnerPassword}); setOwnerPassword(newOwnerPassword); alert("Успешно"); setNewOwnerPassword(''); }} className="bg-slate-700 text-white p-2.5 rounded-2xl shadow-md active:scale-90 px-4"><i className="fas fa-crown"></i></button>
+                              </div>
+                            </div>
+                        </>
+                    )}
+                </div>
+              </div>
+            </div>
+          )}
+
+          {empToRemoveFromSchedule && (
+            <div className="fixed inset-0 z-[110] flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm">
+              <div className="bg-white w-full max-w-[260px] rounded-3xl shadow-2xl overflow-hidden border border-slate-100 animate-in zoom-in-95">
+                <div className="bg-rose-500 p-4 text-white text-center">
+                  <i className="fas fa-trash-can text-3xl mb-2"></i>
+                  <h3 className="font-black text-[11px] uppercase tracking-widest mt-2">Удалить из графика?</h3>
+                </div>
+                <div className="p-5 space-y-4 text-center">
+                  <p className="text-sm font-black text-slate-800 uppercase">{empToRemoveFromSchedule.name}</p>
+                  <p className="text-[10px] text-slate-500 font-bold uppercase">Строка будет скрыта для этого месяца.</p>
+                  <div className="flex gap-2 pt-2">
+                      <button onClick={() => setEmpToRemoveFromSchedule(null)} className="flex-1 bg-slate-100 text-slate-600 py-3 rounded-2xl font-black text-[10px] uppercase active:scale-95">Отмена</button>
+                      <button onClick={() => {
+                          playSound('success');
+                          const updatedList = currentEmployees.filter(e => e.id !== empToRemoveFromSchedule.id);
+                          const newMap = { ...employeesMap, [dataKey]: updatedList };
+                          setEmployeesMap(newMap); 
+                          saveCloud({ employeesMap: newMap });
+                          setEmpToRemoveFromSchedule(null);
+                      }} className="flex-1 bg-rose-600 text-white py-3 rounded-2xl font-black text-[10px] uppercase active:scale-95 shadow-md">Удалить</button>
+                  </div>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {isCustomInputOpen && (
+            <div className="fixed inset-0 z-[110] flex items-start justify-center p-4 pt-32 bg-slate-900/60 backdrop-blur-sm overflow-y-auto w-full h-full">
+              <div className="bg-white w-full max-w-[240px] rounded-3xl shadow-2xl overflow-hidden border border-slate-100 mb-20">
+                <div className="bg-slate-700 p-4 text-white flex justify-between items-center">
+                  <h3 className="font-bold text-[10px] uppercase tracking-widest"><i className="fas fa-hashtag mr-2"></i>Отработка</h3>
+                  <button onClick={() => setIsCustomInputOpen(false)}><i className="fas fa-xmark text-lg"></i></button>
+                </div>
+                <div className="p-5 space-y-4">
+                  <p className="text-[10px] text-slate-400 font-bold uppercase text-center">Введите объем времени</p>
+                  <input autoFocus type="text" inputMode="decimal" value={customInputData.val || ''} onChange={e => setCustomInputData({...customInputData, val: e.target.value})} placeholder="Напр: 0.2 или 2" className="w-full bg-slate-50 border border-slate-200 rounded-2xl px-4 py-3 text-lg outline-none font-black text-center focus:ring-2 focus:ring-indigo-500" />
+                  <button onClick={handleCustomShiftSave} className="w-full bg-indigo-600 text-white py-3 rounded-2xl font-bold text-xs uppercase active:scale-95 shadow-lg">Готово</button>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* КРАСИВОЕ ОКНО ВЫБОРА ПВЗ */}
+          {isPvzPickerOpen && (
+            <div onClick={() => setIsPvzPickerOpen(false)} className="fixed inset-0 z-[110] flex items-center justify-center p-4 bg-slate-900/50 backdrop-blur-sm">
+              <div onClick={(e) => e.stopPropagation()} className="bg-white w-full max-w-[290px] rounded-[28px] shadow-2xl overflow-hidden border border-slate-100 animate-in zoom-in-95">
+                <div className="bg-gradient-to-r from-[#5b687c] to-[#707e93] px-5 py-3.5 text-white flex justify-between items-center">
+                  <h3 className="font-bold text-[10px] uppercase tracking-widest"><i className="fas fa-store mr-2"></i>Выбор ПВЗ</h3>
+                  <button onClick={() => setIsPvzPickerOpen(false)} className="text-white/80 hover:text-white"><i className="fas fa-xmark text-base"></i></button>
+                </div>
+                <div className="p-3 space-y-2 max-h-[60vh] overflow-y-auto custom-scrollbar">
+                  {visiblePvzList.map(p => {
+                    const isSelected = p.id === activePvzId;
+                    return (
+                      <button
+                        key={p.id}
+                        onClick={() => {
+                          setActivePvzId(p.id);
+                          playSound('switch');
+                          setIsPvzPickerOpen(false);
+                        }}
+                        className={`w-full px-4 py-3.5 rounded-2xl flex items-center justify-between text-xs font-black uppercase transition-all active:scale-95 ${isSelected ? 'bg-indigo-600 text-white shadow-md shadow-indigo-500/20' : 'bg-slate-50 text-slate-700 hover:bg-slate-100 border border-slate-100'}`}
+                      >
+                        <span className="truncate pr-2">{p.name}</span>
+                        {isSelected ? (
+                          <i className="fas fa-circle-check text-white text-sm shrink-0"></i>
+                        ) : (
+                          <span className="w-4 h-4 rounded-full border-2 border-slate-300 shrink-0"></span>
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* КРАСИВОЕ ОКНО ВЫБОРА СМЕНЫ */}
+          {shiftPickerModal.isOpen && (
+            <div onClick={() => setShiftPickerModal({ ...shiftPickerModal, isOpen: false })} className="fixed inset-0 z-[110] flex items-center justify-center p-4 bg-slate-900/50 backdrop-blur-sm">
+              <div onClick={(e) => e.stopPropagation()} className="bg-white w-full max-w-[290px] rounded-[28px] shadow-2xl overflow-hidden border border-slate-100 animate-in zoom-in-95">
+                <div className="bg-gradient-to-r from-[#5b687c] to-[#707e93] px-5 py-3.5 text-white flex justify-between items-center">
+                  <div className="truncate pr-2">
+                    <h3 className="font-bold text-[10px] uppercase tracking-widest truncate">{shiftPickerModal.empName}</h3>
+                    <p className="text-[9px] text-white/75 font-bold uppercase mt-0.5">{shiftPickerModal.day} {monthName}</p>
+                  </div>
+                  <button onClick={() => setShiftPickerModal({ ...shiftPickerModal, isOpen: false })} className="text-white/80 hover:text-white"><i className="fas fa-xmark text-base"></i></button>
+                </div>
+                <div className="p-3.5 space-y-2">
+                  {[
+                    { val: '1', label: '1 — Полная смена', dot: 'bg-green-500', activeCls: 'bg-green-50 border-green-400 text-green-700' },
+                    { val: '0.5_am', label: '0.5 — До 15:00', dot: 'bg-rose-400', activeCls: 'bg-rose-50 border-rose-300 text-rose-600' },
+                    { val: '0.5_pm', label: '0.5 — С 15:00', dot: 'bg-orange-400', activeCls: 'bg-orange-50 border-orange-300 text-orange-600' }
+                  ].map(opt => {
+                    const isActive = shiftPickerModal.currentVal === opt.val;
+                    return (
+                      <button
+                        key={opt.val}
+                        onClick={() => {
+                          handleUpdateShift(shiftPickerModal.empId, shiftPickerModal.day, opt.val);
+                          setShiftPickerModal({ ...shiftPickerModal, isOpen: false });
+                        }}
+                        className={`w-full px-4 py-3.5 rounded-2xl flex items-center justify-between text-xs font-black uppercase border transition-all active:scale-95 ${isActive ? opt.activeCls : 'bg-slate-50 border-slate-100 text-slate-700 hover:bg-slate-100'}`}
+                      >
+                        <span className="flex items-center gap-3">
+                          <span className={`w-3 h-3 rounded-full ${opt.dot} shadow-sm`}></span>
+                          <span>{opt.label}</span>
+                        </span>
+                        {isActive && <i className="fas fa-check text-xs"></i>}
+                      </button>
+                    );
+                  })}
+
+                  {(isAdmin || isOwner) && (
+                    <button
+                      onClick={() => {
+                        const { empId, day } = shiftPickerModal;
+                        setShiftPickerModal({ ...shiftPickerModal, isOpen: false });
+                        handleUpdateShift(empId, day, 'custom');
+                      }}
+                      className={`w-full px-4 py-3.5 rounded-2xl flex items-center justify-between text-xs font-black uppercase border transition-all active:scale-95 ${shiftPickerModal.currentVal && !['1','0.5_am','0.5_pm'].includes(shiftPickerModal.currentVal) ? 'bg-indigo-50 border-indigo-300 text-indigo-700' : 'bg-slate-50 border-slate-100 text-slate-600 hover:bg-slate-100'}`}
+                    >
+                      <span className="flex items-center gap-3">
+                        <span className="w-3 h-3 rounded-full bg-slate-400 shadow-sm"></span>
+                        <span>Свое число...</span>
+                      </span>
+                      <i className="fas fa-pen text-[10px] opacity-60"></i>
+                    </button>
+                  )}
+
+                  <button
+                    onClick={() => {
+                      handleUpdateShift(shiftPickerModal.empId, shiftPickerModal.day, '');
+                      setShiftPickerModal({ ...shiftPickerModal, isOpen: false });
+                    }}
+                    className="w-full px-4 py-3 rounded-2xl flex items-center justify-center gap-2 text-[10px] font-black uppercase bg-slate-100/80 text-slate-500 hover:bg-rose-50 hover:text-rose-500 transition-colors active:scale-95 mt-1"
+                  >
+                    <i className="fas fa-eraser"></i>
+                    <span>Очистить смену (-)</span>
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* ОКНО "ПОДЕЛИТЬСЯ ГРАФИКОМ" */}
+          {shareModal.isOpen && (
+            <div onClick={() => setShareModal({ isOpen: false, text: '' })} className="fixed inset-0 z-[110] flex items-center justify-center p-4 bg-slate-900/50 backdrop-blur-sm">
+              <div onClick={(e) => e.stopPropagation()} className="bg-white w-full max-w-[320px] rounded-[28px] shadow-2xl overflow-hidden border border-slate-100 animate-in zoom-in-95">
+                <div className="bg-gradient-to-r from-[#5b687c] to-[#707e93] px-5 py-3.5 text-white flex justify-between items-center">
+                  <h3 className="font-bold text-[10px] uppercase tracking-widest"><i className="fas fa-share-nodes mr-2"></i>Поделиться графиком</h3>
+                  <button onClick={() => setShareModal({ isOpen: false, text: '' })} className="text-white/80 hover:text-white"><i className="fas fa-xmark text-base"></i></button>
+                </div>
+                <div className="p-4 space-y-3">
+                  <div className="bg-slate-50 border border-slate-200/80 rounded-2xl p-3 text-[11px] font-bold text-slate-700 whitespace-pre-line max-h-44 overflow-y-auto custom-scrollbar leading-relaxed select-text">
+                    {shareModal.text}
+                  </div>
+                  <div className="space-y-2 pt-1">
+                    <button
+                      onClick={async () => {
+                        playSound('success');
+                        if (typeof navigator !== 'undefined' && navigator.share) {
+                          try {
+                            await navigator.share({ text: shareModal.text });
+                            setShareModal({ isOpen: false, text: '' });
+                            return;
+                          } catch (e) {
+                            if (e && e.name === 'AbortError') return;
+                          }
+                        }
+                        copyToClipboard(shareModal.text);
+                        setShareModal({ isOpen: false, text: '' });
+                      }}
+                      className="w-full bg-indigo-600 hover:bg-indigo-500 text-white py-3.5 rounded-2xl font-black text-[11px] uppercase tracking-wider flex items-center justify-center gap-2 shadow-md active:scale-95 transition-transform"
+                    >
+                      <i className="fas fa-share-from-square text-sm"></i>
+                      <span>Поделиться...</span>
+                    </button>
+                    <a
+                      href={`tg://msg?text=${encodeURIComponent(shareModal.text)}`}
+                      onClick={() => { playSound('success'); setShareModal({ isOpen: false, text: '' }); }}
+                      className="w-full bg-[#2AABEE] hover:bg-[#229ED9] text-white py-3 rounded-2xl font-black text-[11px] uppercase tracking-wider flex items-center justify-center gap-2 shadow-sm active:scale-95 transition-transform"
+                    >
+                      <i className="fab fa-telegram text-base"></i>
+                      <span>Отправить в Telegram</span>
+                    </a>
+                    <button
+                      onClick={() => {
+                        playSound('success');
+                        copyToClipboard(shareModal.text);
+                        setShareModal({ isOpen: false, text: '' });
+                      }}
+                      className="w-full bg-slate-100 hover:bg-slate-200 text-slate-700 py-3 rounded-2xl font-black text-[11px] uppercase tracking-wider flex items-center justify-center gap-2 active:scale-95 transition-transform"
+                    >
+                      <i className="fas fa-copy text-xs"></i>
+                      <span>Скопировать текст</span>
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* МЕНЮ СОТРУДНИКА (ПО КОРОТКОМУ НАЖАТИЮ НА ПЛАШКУ ИМЕНИ) */}
+          {isEmpMenuOpen && (
+            <div onClick={() => setIsEmpMenuOpen(false)} className="fixed inset-0 z-[110] flex items-center justify-center p-4 bg-slate-900/50 backdrop-blur-sm">
+              <div onClick={(e) => e.stopPropagation()} className="bg-white w-full max-w-[280px] rounded-[28px] shadow-2xl overflow-hidden border border-slate-100 animate-in zoom-in-95">
+                <div className="bg-gradient-to-r from-[#5b687c] to-[#707e93] px-5 py-3.5 text-white flex justify-between items-center">
+                  <h3 className="font-bold text-[10px] uppercase tracking-widest"><i className="fas fa-user mr-2"></i>Профиль</h3>
+                  <button onClick={() => setIsEmpMenuOpen(false)} className="text-white/80 hover:text-white"><i className="fas fa-xmark text-base"></i></button>
+                </div>
+                <div className="p-5 space-y-4 text-center">
+                  <div>
+                    <p className="text-sm font-black text-slate-800 uppercase">{currentUserData?.name || 'Сотрудник'}</p>
+                    <p className="text-[10px] text-slate-400 font-bold uppercase mt-1">Сеть: {networkId.toUpperCase()}</p>
+                  </div>
+                  <p className="text-[10px] text-slate-400 font-bold bg-slate-50 rounded-2xl p-3 leading-relaxed">
+                    Для быстрого выхода на экран ПИН-кода удерживайте свою плашку с именем в шапке.
+                  </p>
+                  <button
+                    onClick={() => {
+                      playSound('switch');
+                      setIsEmpMenuOpen(false);
+                      setIsPinAuthed(false); setPinData([]); setSavedPin(''); safeRemove('pvz_saved_pin');
+                    }}
+                    className="w-full bg-rose-500 text-white py-3 rounded-2xl font-black text-[10px] uppercase tracking-wider shadow-md active:scale-95 flex items-center justify-center gap-2"
+                  >
+                    <i className="fas fa-right-from-bracket"></i>
+                    <span>Выйти из аккаунта</span>
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {showToast && (
+            <div className="fixed bottom-6 left-1/2 -translate-x-1/2 z-[150] bg-slate-800 text-white px-5 py-3 rounded-2xl text-[11px] font-black uppercase tracking-wider shadow-2xl animate-in fade-in">
+              <i className="fas fa-check text-emerald-400 mr-2"></i>Скопировано
+            </div>
+          )}
+
+        </div>
+      );
+    };
+
+    const root = ReactDOM.createRoot(document.getElementById('root'));
+    root.render(<ErrorBoundary><App /></ErrorBoundary>);
+  </script>
+</body>
+</html>
